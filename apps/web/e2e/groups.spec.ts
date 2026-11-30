@@ -184,6 +184,49 @@ test('group screens in Hindi and the dark theme stay accessible', async ({ page 
   await expectAccessible(page);
 });
 
+test('invite buttons open sign-up / log in at once, even when the server is slow', async ({
+  page,
+  browser,
+}, testInfo) => {
+  await signUpByEmail(page, uniqueEmail('a'), 'Asha Verma');
+  await page.goto('/groups');
+  await page.getByRole('button', { name: 'Create a group' }).click();
+  await page.getByRole('dialog').getByLabel('Group name').fill('Home');
+  await page.getByRole('dialog').getByRole('button', { name: 'Create group' }).click();
+  const code = (await page.locator('.invite-code__value').textContent())!.replace('-', '');
+
+  const u = testInfo.project.use;
+  const ravi = await (
+    await browser.newContext({ baseURL: u.baseURL, viewport: u.viewport, isMobile: u.isMobile })
+  ).newPage();
+  for (const [link, heading] of [
+    ['Create an account', 'Create your account'],
+    ['Log in', 'Welcome back'],
+  ] as const) {
+    await ravi.unrouteAll();
+    await ravi.goto(`/join/${code}`);
+    await expect(ravi.getByText('Asha invited you to join')).toBeVisible();
+    // A phone on mobile data, or a slow server: "am I signed in?" now takes 6 seconds.
+    await ravi.route('**/api/v1/me', async (r) => {
+      await new Promise((res) => setTimeout(res, 6000));
+      await r.continue().catch(() => undefined);
+    });
+    // Hovering (or a finger landing on it) preloads the next page, which re-checks sign-in.
+    // That used to swap the buttons for a skeleton, so the click hit nothing.
+    await ravi.getByRole('link', { name: link }).hover();
+    await ravi.waitForTimeout(500);
+    expect(await ravi.getByRole('status', { name: 'Loading' }).count()).toBe(0);
+    await expect(ravi.getByRole('link', { name: link })).toBeVisible({ timeout: 100 });
+    const started = Date.now();
+    await ravi.getByRole('link', { name: link }).click();
+    // The invite's buttons must not turn into a loading skeleton while the next page opens…
+    expect(await ravi.getByRole('status', { name: 'Loading' }).count()).toBe(0);
+    // …and the next page opens without waiting for the slow check.
+    await expect(ravi.getByRole('heading', { name: heading })).toBeVisible();
+    expect(Date.now() - started).toBeLessThan(3000);
+  }
+});
+
 test('existing account logs in from an invite, even when the browser autofills the boxes', async ({
   page,
   browser,
