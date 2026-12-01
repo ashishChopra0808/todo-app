@@ -90,11 +90,29 @@ const guestRoute = createRoute({
       if (context.queryClient.getQueryData(meQuery.queryKey)) throw redirect({ to: '/today' });
       return;
     }
+    // The server said "signed out" moments ago (e.g. on an invite page): believe it. Asking
+    // again made Log in / Create an account wait a whole round trip, which on a phone looked
+    // like the tap did nothing. A wrong guess here only shows the sign-in page.
+    const state = context.queryClient.getQueryState(meQuery.queryKey);
+    if (
+      state?.status === 'error' &&
+      state.error instanceof ApiError &&
+      state.error.status === 401 &&
+      Date.now() - state.errorUpdatedAt < SIGNED_OUT_FRESH_MS
+    )
+      return;
     // Ask the server, not the copy saved for offline use: it may be from a session that ended.
-    const me = await context.queryClient.fetchQuery({ ...meQuery, staleTime: 0 }).catch(() => null);
+    // Don't let a slow answer hold the page back: past a few seconds, show the page anyway.
+    const me = await Promise.race([
+      context.queryClient.fetchQuery({ ...meQuery, staleTime: 0 }).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), GUEST_CHECK_TIMEOUT_MS)),
+    ]);
     if (me) throw redirect({ to: '/today' });
   },
 });
+
+const SIGNED_OUT_FRESH_MS = 60_000;
+const GUEST_CHECK_TIMEOUT_MS = 2_500;
 
 /** Everything that needs a verified, non-suspended user. The API enforces this too. */
 const appRoute = createRoute({

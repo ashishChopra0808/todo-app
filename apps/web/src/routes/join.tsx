@@ -61,7 +61,18 @@ export function JoinPage() {
   const preview = useInvitePreview(code);
   const accept = useAcceptInvite();
   const [error, setError] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState<'sign-up' | 'sign-in' | null>(null);
   const here = `/join/${code}`;
+
+  // Signed out: fetch the sign-in / sign-up screens now, so the tap doesn't wait for them.
+  useEffect(() => {
+    if (me.isError) void import('./auth');
+  }, [me.isError]);
+
+  function leaveTo(target: 'sign-up' | 'sign-in') {
+    rememberPendingJoin(code);
+    setLeaving(target);
+  }
 
   // Back on the invite while signed in: the saved "return to this invite" note has done its job.
   // Left behind, it would send people back here again right after they join.
@@ -85,7 +96,11 @@ export function JoinPage() {
   }
 
   let body;
-  if (preview.isPending || me.isPending || me.isFetching) body = <LoadingList rows={2} />;
+  // Wait for this page's own sign-in check (so a stale "signed out" never flashes the wrong
+  // buttons), but not for later re-checks: Log in / Create an account start one, and the
+  // buttons must stay on screen while the next page opens.
+  if (preview.isPending || me.isPending || (me.isFetching && !me.isFetchedAfterMount))
+    body = <LoadingList rows={2} />;
   else if (preview.isError) {
     const err = preview.error;
     const reason =
@@ -156,16 +171,20 @@ export function JoinPage() {
             <Link
               to="/sign-up"
               className="btn btn--primary btn--block"
-              onClick={() => rememberPendingJoin(code)}
+              aria-busy={leaving === 'sign-up' || undefined}
+              onClick={() => leaveTo('sign-up')}
             >
+              {leaving === 'sign-up' && <Spinner />}
               {t('join.signUp')}
             </Link>
             <Link
               to="/sign-in"
               search={{ redirect: here }}
               className="btn btn--secondary btn--block"
-              onClick={() => rememberPendingJoin(code)}
+              aria-busy={leaving === 'sign-in' || undefined}
+              onClick={() => leaveTo('sign-in')}
             >
+              {leaving === 'sign-in' && <Spinner />}
               {t('join.signIn')}
             </Link>
           </div>
