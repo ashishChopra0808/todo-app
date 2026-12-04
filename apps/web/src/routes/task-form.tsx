@@ -25,7 +25,7 @@ import {
 } from '../api/queries';
 import { useOnline } from '../api/offline';
 import { FormError, Segmented, TextField } from '../components/Field';
-import { AudioPlayer, Recorder, formatDuration } from '../components/Recorder';
+import { Recorder, RecordingPlayer, formatDuration } from '../components/Recorder';
 import { intlLocale } from '../lib/i18n';
 import { GroupIcon, MiniAvatar } from '../components/GroupBits';
 import { Icon } from '../components/Icon';
@@ -612,8 +612,8 @@ export function VoiceTaskPage() {
         </section>
       ) : (
         <form className="form" onSubmit={save} noValidate>
-          <AudioPlayer
-            src={URL.createObjectURL(rec.blob)}
+          <RecordingPlayer
+            rec={rec}
             label={t('voice.yourRecording', { duration: formatDuration(rec.durationMs) })}
           />
           <button

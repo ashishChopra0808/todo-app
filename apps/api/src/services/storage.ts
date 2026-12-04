@@ -19,6 +19,20 @@ export interface Storage {
 }
 
 const DEFAULT_TTL = 15 * 60;
+const BUCKET_SECONDS = 5 * 60;
+const MAX_PRESIGN_SECONDS = 7 * 24 * 60 * 60; // the S3 (SigV4) limit
+
+/**
+ * The same link for the same file for 5 minutes at a time: signed as of the start of the current
+ * 5-minute window, and valid for `ttl` seconds after the end of it. Reloading a screen then
+ * doesn't hand the player a new link (which would restart it), and the browser can reuse what it
+ * already downloaded. Every link still lasts at least `ttl`, and at most `ttl` + 5 minutes.
+ */
+export function stableSigning(ttl: number, now = Date.now()) {
+  if (ttl + BUCKET_SECONDS > MAX_PRESIGN_SECONDS) return { expiresIn: ttl };
+  const start = Math.floor(now / (BUCKET_SECONDS * 1000)) * BUCKET_SECONDS * 1000;
+  return { signingDate: new Date(start), expiresIn: ttl + BUCKET_SECONDS };
+}
 
 export function createStorage(
   config: Config,
@@ -44,7 +58,7 @@ export function createStorage(
         await s3.send(new DeleteObjectCommand({ Bucket, Key: key }));
       },
       signedUrl(key, ttl = DEFAULT_TTL) {
-        return getSignedUrl(s3, new GetObjectCommand({ Bucket, Key: key }), { expiresIn: ttl });
+        return getSignedUrl(s3, new GetObjectCommand({ Bucket, Key: key }), stableSigning(ttl));
       },
     };
   }

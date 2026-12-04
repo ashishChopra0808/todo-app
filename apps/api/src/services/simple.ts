@@ -144,8 +144,7 @@ export function createSimpleService(db: Db, fileService: FileService, avatarUrl:
 
   return {
     async home(viewer: Viewer): Promise<SimpleHomeDto> {
-      const list = await people(viewer);
-      const unread = await unreadTaskActors(viewer.id);
+      const [list, unread] = await Promise.all([people(viewer), unreadTaskActors(viewer.id)]);
       const refs = new Map(
         await Promise.all(list.map(async (p) => [p.id, await personRef(p)] as const)),
       );
@@ -241,9 +240,11 @@ export function createSimpleService(db: Db, fileService: FileService, avatarUrl:
     },
 
     async conversation(viewer: Viewer, otherId: string): Promise<SimpleConversationDto> {
-      const [p] = await people(viewer, [otherId]);
+      const [[p], unread] = await Promise.all([
+        people(viewer, [otherId]),
+        unreadTaskActors(viewer.id),
+      ]);
       if (!p) throw notFound(); // not someone I share a group with
-      const unread = await unreadTaskActors(viewer.id);
       const them = await personRef(p);
       const ts = await db
         .select()
@@ -251,9 +252,9 @@ export function createSimpleService(db: Db, fileService: FileService, avatarUrl:
         .where(between(viewer, otherId))
         .orderBy(desc(tasks.createdAt))
         .limit(30);
-      const items: SimpleItemDto[] = [];
-      for (const t of ts)
-        items.push(await taskItem(viewer, t, t.createdBy === otherId ? them : null, unread));
+      const items: SimpleItemDto[] = await Promise.all(
+        ts.map((t) => taskItem(viewer, t, t.createdBy === otherId ? them : null, unread)),
+      );
       if (ts.length) {
         const cs = await db
           .select()
@@ -269,16 +270,19 @@ export function createSimpleService(db: Db, fileService: FileService, avatarUrl:
             ),
           );
         const byId = new Map(ts.map((t) => [t.id, t]));
-        for (const c of cs)
-          items.push(
-            await replyItem(
-              viewer,
-              c,
-              byId.get(c.taskId)!,
-              c.authorId === otherId ? them : null,
-              unread,
+        items.push(
+          ...(await Promise.all(
+            cs.map((c) =>
+              replyItem(
+                viewer,
+                c,
+                byId.get(c.taskId)!,
+                c.authorId === otherId ? them : null,
+                unread,
+              ),
             ),
-          );
+          )),
+        );
       }
       items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
       const unreadCount = items.filter((i) => i.unread).length;

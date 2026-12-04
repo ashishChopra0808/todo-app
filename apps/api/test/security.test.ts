@@ -23,7 +23,8 @@ describe('security', () => {
 
   it('readiness checks the database and Redis', async () => {
     const res = await client(ctx).get('/health/ready');
-    expect(res.json()).toEqual({ status: 'ok', checks: { database: 'ok', redis: 'ok' } });
+    expect(res.json()).toMatchObject({ status: 'ok', checks: { database: 'ok', redis: 'ok' } });
+    expect(res.json().ms).toEqual({ database: expect.any(Number), redis: expect.any(Number) });
   });
 
   it('blocks cross-site state-changing requests (CSRF)', async () => {

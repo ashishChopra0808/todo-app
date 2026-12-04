@@ -19,18 +19,24 @@ export function healthRoutes(app: FastifyInstance, deps: AppDeps) {
   });
   app.get('/health/ready', { config: { rateLimit: false } }, async (_req, reply) => {
     const checks: Record<string, 'ok' | 'fail'> = {};
+    // Round-trip times. Each should be a few ms: the API, Postgres and Redis must share a region.
+    const ms: Record<string, number> = {};
+    let t = performance.now();
     try {
       await deps.db.execute(sql`select 1`);
       checks.database = 'ok';
     } catch {
       checks.database = 'fail';
     }
+    ms.database = Math.round(performance.now() - t);
+    t = performance.now();
     try {
       checks.redis = (await deps.redis.ping()) === 'PONG' ? 'ok' : 'fail';
     } catch {
       checks.redis = 'fail';
     }
+    ms.redis = Math.round(performance.now() - t);
     const ok = Object.values(checks).every((v) => v === 'ok');
-    return reply.status(ok ? 200 : 503).send({ status: ok ? 'ok' : 'degraded', checks });
+    return reply.status(ok ? 200 : 503).send({ status: ok ? 'ok' : 'degraded', checks, ms });
   });
 }

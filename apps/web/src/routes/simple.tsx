@@ -1,8 +1,10 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SimpleItemDto } from '@todo/shared';
 import { useOnline } from '../api/offline';
+import { clearOfflineData } from '../api/persist';
 import {
   useMarkHeard,
   useMe,
@@ -13,11 +15,13 @@ import {
   useTask,
   useToggleStatus,
 } from '../api/queries';
+import { Dialog } from '../components/Dialog';
 import { MiniAvatar } from '../components/GroupBits';
 import { Icon } from '../components/Icon';
 import { AudioPlayer, Recorder, formatDuration } from '../components/Recorder';
 import { ErrorState, LoadingList } from '../components/States';
 import { useToast } from '../components/Toasts';
+import { authApi } from '../lib/auth-api';
 import { errorMessage } from '../lib/errors';
 import { formatDateTime } from '../lib/format';
 import { intlLocale } from '../lib/i18n';
@@ -124,6 +128,7 @@ function ItemCard({ item, tz }: { item: SimpleItemDto; tz: string }) {
         <AudioPlayer
           big
           src={item.audio.url}
+          fileId={item.audio.id}
           label={
             item.fromMe
               ? t('simple.messageMine', {
@@ -154,6 +159,58 @@ function ItemCard({ item, tz }: { item: SimpleItemDto; tz: string }) {
         </Link>
       )}
     </article>
+  );
+}
+
+/** Log out, after a plain "are you sure" (coming back needs the password). */
+function SignOut() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      <button type="button" className="btn btn--secondary btn--big" onClick={() => setOpen(true)}>
+        <Icon name="logout" size={28} />
+        {t('simple.signOut')}
+      </button>
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title={t('simple.signOutTitle')}
+        role="alertdialog"
+      >
+        <p className="simple__big-text">{t('simple.signOutBody')}</p>
+        <div className="stack">
+          <button
+            type="button"
+            className="btn btn--danger btn--big"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              window.speechSynthesis?.cancel();
+              await authApi.signOut().catch(() => undefined);
+              qc.clear();
+              void clearOfflineData();
+              await navigate({ to: '/sign-in' });
+            }}
+          >
+            <Icon name="logout" size={28} />
+            {t('simple.signOutYes')}
+          </button>
+          <button
+            type="button"
+            className="btn btn--secondary btn--big"
+            onClick={() => setOpen(false)}
+            autoFocus
+          >
+            <Icon name="x" size={28} />
+            {t('simple.signOutNo')}
+          </button>
+        </div>
+      </Dialog>
+    </>
   );
 }
 
@@ -241,6 +298,7 @@ export function SimpleHomePage() {
           </Link>
         </>
       )}
+      <SignOut />
     </SimpleFrame>
   );
 }
@@ -287,6 +345,7 @@ export function SimplePersonPage() {
             big
             autoStart
             useLabel={t('simple.send')}
+            busyLabel={t('simple.sending')}
             busy={send.isPending}
             onUse={(rec) =>
               send.mutate(
@@ -395,6 +454,7 @@ export function SimpleTaskPage() {
             <AudioPlayer
               big
               src={task.data.audio.url}
+              fileId={task.data.audio.id}
               label={t('simple.messageFrom', { name: from, duration: '' })}
             />
           )}
@@ -405,6 +465,7 @@ export function SimpleTaskPage() {
                 big
                 autoStart
                 useLabel={t('simple.send')}
+                busyLabel={t('simple.sending')}
                 busy={reply.isPending}
                 onUse={(rec) =>
                   reply.mutate(
