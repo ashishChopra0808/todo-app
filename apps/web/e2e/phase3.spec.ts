@@ -151,6 +151,33 @@ test('simple mode: big home, speak to someone, they get it as a task', async ({
   // Any other page sends a Simple mode user back to Simple mode.
   await ravi.goto('/tasks');
   await expect(ravi).toHaveURL(/\/simple$/);
+
+  // Reloading the conversation (focus, a new message…) doesn't swap the player's link, which
+  // would stop a message part-way through.
+  await ravi.getByRole('link', { name: /Asha Verma/ }).click();
+  const player = ravi.locator('audio').first();
+  const before = await player.getAttribute('src');
+  await ravi.waitForTimeout(16_000); // past the 15 s the data counts as fresh
+  const reload = ravi.waitForResponse((r) => r.url().includes('/api/v1/simple/people/'));
+  await ravi.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  const fresh = (await (await reload).json()) as {
+    items: Array<{ audio: { url: string } | null }>;
+  };
+  expect(fresh.items.find((i) => i.audio)?.audio?.url).not.toBe(before); // a new link came…
+  expect(await player.getAttribute('src')).toBe(before); // …and the player kept its own
+
+  // Log out, after a clear "are you sure".
+  await ravi.getByRole('link', { name: 'Home' }).click();
+  await ravi.getByRole('button', { name: 'Log out' }).click();
+  await expect(ravi.getByRole('alertdialog', { name: 'Log out of ToDo?' })).toBeVisible();
+  await expectAccessible(ravi);
+  await ravi.getByRole('button', { name: 'No, stay' }).click();
+  await expect(ravi).toHaveURL(/\/simple$/);
+  await ravi.getByRole('button', { name: 'Log out' }).click();
+  await ravi.getByRole('button', { name: 'Yes, log out' }).click();
+  await expect(ravi).toHaveURL(/\/sign-in/);
+  await ravi.goto('/simple');
+  await expect(ravi).toHaveURL(/\/sign-in/);
 });
 
 test('offline: reopening the app with no connection shows the saved tasks, not an error', async ({

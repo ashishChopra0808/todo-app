@@ -298,6 +298,7 @@ export function TaskDetail({ id, variant, onClose, onDeleted }: DetailProps) {
       {data.audio && (
         <AudioPlayer
           src={data.audio.url}
+          fileId={data.audio.id}
           label={t('voice.taskRecording', {
             duration: data.audio.durationMs ? formatDuration(data.audio.durationMs) : '',
           })}

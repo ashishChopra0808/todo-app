@@ -872,7 +872,13 @@
     "hearPeople": "Your people: {{names}}",
     "hearConversation": "{{count}} messages with {{name}}. Press Speak to send a voice message.",
     "hearTaskFrom": "A task from {{name}}: {{task}}. Press Yes, done when it is done, or Reply.",
-    "messageMine": "Your message {{duration}}"
+    "messageMine": "Your message {{duration}}",
+    "sending": "Sending…",
+    "signOut": "Log out",
+    "signOutTitle": "Log out of ToDo?",
+    "signOutBody": "You will need your phone number or email and your password to come back.",
+    "signOutYes": "Yes, log out",
+    "signOutNo": "No, stay"
   },
   "staging": {
     "smsCode": "Test version: text messages aren't sent to phones yet. This code went to the team's email inbox instead.",

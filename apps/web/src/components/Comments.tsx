@@ -118,6 +118,7 @@ function CommentItem({
             {c.audio && (
               <AudioPlayer
                 src={c.audio.url}
+                fileId={c.audio.id}
                 label={t('voice.replyFrom', {
                   name,
                   duration: c.audio.durationMs ? formatDuration(c.audio.durationMs) : '',

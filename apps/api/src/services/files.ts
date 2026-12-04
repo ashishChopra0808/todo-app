@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { AUDIO, RETENTION_DAYS, type AudioDto, type AudioMime, type FileDto } from '@todo/shared';
 import type { Db } from '../db/client';
 import { files } from '../db/schema';
@@ -29,6 +29,34 @@ const EXT: Record<AudioMime, string> = {
 };
 
 export function createFileService(db: Db, storage: Storage, limits: DailyLimits) {
+  // Batches lookups made in the same turn of the event loop into one query.
+  let pending: Map<string, Array<(f: FileRow | null, err?: unknown) => void>> | null = null;
+  function loadFile(id: string): Promise<FileRow | null> {
+    return new Promise((resolve, reject) => {
+      if (!pending) {
+        const batch = (pending = new Map());
+        setImmediate(() => {
+          pending = null;
+          db.select()
+            .from(files)
+            .where(and(inArray(files.id, [...batch.keys()]), isNull(files.deletedAt)))
+            .then(
+              (rows) => {
+                const byId = new Map(rows.map((r) => [r.id, r]));
+                for (const [k, waiters] of batch) for (const w of waiters) w(byId.get(k) ?? null);
+              },
+              (err: unknown) => {
+                for (const waiters of batch.values()) for (const w of waiters) w(null, err);
+              },
+            );
+        });
+      }
+      const waiters = pending.get(id) ?? [];
+      waiters.push((f, err) => (err ? reject(err) : resolve(f)));
+      pending.set(id, waiters);
+    });
+  }
+
   return {
     async uploadAudio(
       ownerId: string,
@@ -77,12 +105,13 @@ export function createFileService(db: Db, storage: Storage, limits: DailyLimits)
       return f;
     },
 
-    /** The player's data. Callers must already have checked the viewer can see the task/comment. */
+    /**
+     * The player's data. Callers must already have checked the viewer can see the task/comment.
+     * Lookups asked for together (a list of tasks or comments) go to the database as one query.
+     */
     async audioDto(fileId: string | null): Promise<AudioDto | null> {
       if (!fileId) return null;
-      const f = await db.query.files.findFirst({
-        where: and(eq(files.id, fileId), isNull(files.deletedAt)),
-      });
+      const f = await loadFile(fileId);
       if (!f) return null;
       return {
         id: f.id,

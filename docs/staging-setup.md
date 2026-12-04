@@ -35,6 +35,10 @@ staging also forwards SMS codes to that address (see `SMS_FORWARD_TO`).
 1. railway.com → sign in with GitHub → **New Project** → **Deploy from GitHub repo** → `ashishChopra0808/todo-app`.
    Name the service `api`.
 2. In the project, click **Create** → **Database** → **PostgreSQL**. Then again → **Database** → **Redis**.
+   Open each one → **Settings** → **Region** → **Southeast Asia (Singapore)**, the same region as the
+   API. Every request talks to both several times, so a database in another region makes every
+   action slow (check: the API's `/health/ready` shows `ms.database` and `ms.redis`, which should be
+   under 10).
 3. Open the `api` service → **Settings**:
    - **Config-as-code / Railway config file**: `apps/api/railway.json`. This sets the Dockerfile and the health check.
    - **Region**: Southeast Asia (Singapore).

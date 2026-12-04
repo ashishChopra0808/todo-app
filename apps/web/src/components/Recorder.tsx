@@ -34,12 +34,15 @@ export const formatDuration = (ms: number) => {
 export function Recorder({
   onUse,
   useLabel,
+  busyLabel,
   busy = false,
   big = false,
   autoStart = false,
 }: {
   onUse: (rec: Recording) => void;
   useLabel: string;
+  /** Shown on the button while sending, e.g. "Sending…". */
+  busyLabel?: string;
   busy?: boolean;
   big?: boolean;
   autoStart?: boolean;
@@ -157,11 +160,16 @@ export function Recorder({
             type="button"
             className={btn}
             disabled={busy}
+            aria-busy={busy}
             onClick={() => onUse(state.rec)}
             autoFocus
           >
-            <Icon name="send" size={big ? 28 : 18} />
-            {useLabel}
+            {busy ? (
+              <span className="spinner" aria-hidden="true" />
+            ) : (
+              <Icon name="send" size={big ? 28 : 18} />
+            )}
+            {busy && busyLabel ? busyLabel : useLabel}
           </button>
           <button type="button" className={btn2} disabled={busy} onClick={again}>
             <Icon name="mic" size={big ? 28 : 18} />
@@ -204,32 +212,85 @@ export function Recorder({
   );
 }
 
+// One link per recording (a recording is a few hundred KB, and a handful per visit at most).
+const blobUrls = new WeakMap<Blob, string>();
+function blobUrl(blob: Blob) {
+  let u = blobUrls.get(blob);
+  if (!u) blobUrls.set(blob, (u = URL.createObjectURL(blob)));
+  return u;
+}
+
+/** Plays a recording that is still on this device, with the same link on every render. */
+export function RecordingPlayer({
+  rec,
+  label,
+  big,
+}: {
+  rec: Recording;
+  label: string;
+  big?: boolean;
+}) {
+  return <AudioPlayer src={blobUrl(rec.blob)} label={label} big={big} />;
+}
+
 /** Native player: keyboard and screen-reader friendly, with a clear label. */
 export function AudioPlayer({
   src,
+  fileId,
   label,
   big = false,
 }: {
   src: string;
+  /** The recording's id, so a new link to the same recording isn't taken for a new one. */
+  fileId?: string;
   label: string;
   big?: boolean;
 }) {
   const qc = useQueryClient();
-  // Playback links are private and expire (15 minutes). A screen left open longer, or shown
-  // from the offline copy, gets a fresh link by re-loading what's on screen (once per link).
-  const refreshed = useRef<string | null>(null);
+  const el = useRef<HTMLAudioElement>(null);
+  // Playback links are private and expire (15 minutes), and reloading a screen can bring a new
+  // link for the same recording. Swapping the link reloads the player and stops whatever is
+  // playing, so the player keeps its link while it works, and takes the newest one only when
+  // that one fails (expired, or from the offline copy). It then plays on if it was playing.
+  const identity = fileId ?? src.split('?')[0];
+  const [current, setCurrent] = useState({ identity, src });
+  // The link that failed and made us ask for fresh data (once per link).
+  const [failed, setFailed] = useState<string | null>(null);
+  const wanted = useRef(false);
+  // A different recording, or a fresh link after a failure, is used at once.
+  if (identity !== current.identity || (failed === current.src && src !== current.src))
+    setCurrent({ identity, src });
+
   const onError = () => {
-    if (refreshed.current === src || !navigator.onLine) return;
-    refreshed.current = src;
+    if (src !== current.src) {
+      setCurrent({ identity, src });
+      return;
+    }
+    if (failed === current.src || !navigator.onLine) return;
+    setFailed(current.src);
     void qc.invalidateQueries({ refetchType: 'active' });
   };
+  useEffect(() => {
+    if (wanted.current && el.current) void el.current.play().catch(() => undefined);
+  }, [current.src]);
+
   return (
     <figure className={`audio${big ? ' audio--big' : ''}`}>
       <figcaption className="meta">{label}</figcaption>
       {/* No captions: speech-to-text is not part of the MVP (owner's decision, 25 Nov). The
           transcript column is ready; when it's filled, it goes here as a <track>/text. */}
       {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-      <audio controls preload="metadata" src={src} aria-label={label} onError={onError} />
+      <audio
+        ref={el}
+        controls
+        preload="metadata"
+        src={current.src}
+        aria-label={label}
+        onError={onError}
+        onPlay={() => (wanted.current = true)}
+        onPause={() => (wanted.current = false)}
+        onEnded={() => (wanted.current = false)}
+      />
     </figure>
   );
 }
