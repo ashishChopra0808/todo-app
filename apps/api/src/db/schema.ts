@@ -16,6 +16,15 @@ import {
 
 import {
   ACTIVITY_TYPES,
+  CASE_EVENT_TYPES,
+  CASE_LINK_TARGETS,
+  CASE_SOURCES,
+  CASE_STATUSES,
+  CASE_TYPES,
+  HOLD_TARGETS,
+  LEGAL_STATUSES,
+  REPORT_PRIORITIES,
+  STAFF_ROLES,
   GROUP_KINDS,
   GROUP_ROLES,
   INVITE_CHANNELS,
@@ -57,6 +66,15 @@ export const reportReasonEnum = pgEnum('report_reason', REPORT_REASONS);
 export const reportStatusEnum = pgEnum('report_status', REPORT_STATUSES);
 export const notificationTypeEnum = pgEnum('notification_type', NOTIFICATION_TYPES);
 export const notificationChannelEnum = pgEnum('notification_channel', NOTIFICATION_CHANNELS);
+export const staffRoleEnum = pgEnum('staff_role', STAFF_ROLES);
+export const reportPriorityEnum = pgEnum('report_priority', REPORT_PRIORITIES);
+export const caseTypeEnum = pgEnum('case_type', CASE_TYPES);
+export const caseStatusEnum = pgEnum('case_status', CASE_STATUSES);
+export const caseSourceEnum = pgEnum('case_source', CASE_SOURCES);
+export const caseLinkTargetEnum = pgEnum('case_link_target', CASE_LINK_TARGETS);
+export const caseEventTypeEnum = pgEnum('case_event_type', CASE_EVENT_TYPES);
+export const legalStatusEnum = pgEnum('legal_status', LEGAL_STATUSES);
+export const holdTargetEnum = pgEnum('hold_target', HOLD_TARGETS);
 
 export const users = pgTable(
   'users',
@@ -248,6 +266,8 @@ export const tasks = pgTable(
     deletedBy: uuid('deleted_by').references(() => users.id, { onDelete: 'set null' }),
     removedAt: ts('removed_at'),
     removedBy: uuid('removed_by').references(() => users.id, { onDelete: 'set null' }),
+    restoredAt: ts('restored_at'),
+    restoredBy: uuid('restored_by').references(() => users.id, { onDelete: 'set null' }),
     purgeAfter: ts('purge_after'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -306,6 +326,8 @@ export const groups = pgTable(
     deletedBy: uuid('deleted_by').references(() => users.id, { onDelete: 'set null' }),
     removedAt: ts('removed_at'),
     removedBy: uuid('removed_by').references(() => users.id, { onDelete: 'set null' }),
+    restoredAt: ts('restored_at'),
+    restoredBy: uuid('restored_by').references(() => users.id, { onDelete: 'set null' }),
     purgeAfter: ts('purge_after'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -378,6 +400,8 @@ export const comments = pgTable(
     deletedAt: ts('deleted_at'),
     removedAt: ts('removed_at'),
     removedBy: uuid('removed_by').references(() => users.id, { onDelete: 'set null' }),
+    restoredAt: ts('restored_at'),
+    restoredBy: uuid('restored_by').references(() => users.id, { onDelete: 'set null' }),
     purgeAfter: ts('purge_after'),
     createdAt: createdAt(),
   },
@@ -406,6 +430,12 @@ export const reports = pgTable(
     /** The reported content as it was at report time (evidence if it is edited later). */
     snapshot: jsonb('snapshot').$type<Record<string, unknown>>().notNull().default({}),
     status: reportStatusEnum('status').notNull().default('open'),
+    /** urgent: child safety and sexual content (24-hour removal). */
+    priority: reportPriorityEnum('priority').notNull().default('normal'),
+    /** Resolve by. */
+    dueAt: ts('due_at'),
+    /** The complaint or request this report belongs to, if any. */
+    caseId: uuid('case_id'),
     action: varchar('action', { length: 20 }),
     resolutionNote: varchar('resolution_note', { length: 500 }),
     resolvedBy: uuid('resolved_by').references(() => users.id, { onDelete: 'set null' }),
@@ -414,6 +444,8 @@ export const reports = pgTable(
   },
   (t) => [
     index('reports_status_idx').on(t.status, t.createdAt),
+    index('reports_owner_idx').on(t.ownerId, t.createdAt),
+    index('reports_case_idx').on(t.caseId),
     index('reports_target_idx').on(t.targetType, t.targetId),
     uniqueIndex('reports_open_unique')
       .on(t.reporterId, t.targetType, t.targetId)
@@ -478,6 +510,163 @@ export const pushSubscriptions = pgTable(
   ],
 );
 
+/* ───────────────────────── Admin panel ───────────────────────── */
+
+/** Staff granted in the admin panel. OWNER_EMAILS owners are not stored here. */
+export const staffRoles = pgTable('staff_roles', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  role: staffRoleEnum('role').notNull(),
+  grantedBy: uuid('granted_by').references(() => users.id, { onDelete: 'set null' }),
+  grantedAt: ts('granted_at').notNull().defaultNow(),
+  revokedAt: ts('revoked_at'),
+});
+
+/** Two-step verification for staff (authenticator app + backup codes). Secrets are encrypted. */
+export const staffTwoFactor = pgTable('staff_two_factor', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  /** AES-256-GCM encrypted base32 secret. */
+  secretEncrypted: text('secret_encrypted').notNull(),
+  /** Keyed hashes of unused backup codes. */
+  backupCodeHashes: jsonb('backup_code_hashes').$type<string[]>().notNull().default([]),
+  /** Last accepted time step: a code can't be used twice. */
+  lastStep: integer('last_step').notNull().default(0),
+  enabledAt: ts('enabled_at'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const grievanceCases = pgTable(
+  'grievance_cases',
+  {
+    id: uuid('id').primaryKey(),
+    ref: varchar('ref', { length: 20 }).notNull(),
+    source: caseSourceEnum('source').notNull(),
+    type: caseTypeEnum('type').notNull(),
+    requesterUserId: uuid('requester_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    /** Encrypted JSON { name?, email?, phone? } for people without an account (or typed by staff). */
+    requesterContact: text('requester_contact'),
+    requesterLocale: varchar('requester_locale', { length: 10 }).notNull().default('en'),
+    summary: varchar('summary', { length: 2000 }).notNull(),
+    status: caseStatusEnum('status').notNull().default('new'),
+    priority: reportPriorityEnum('priority').notNull().default('normal'),
+    assignedTo: uuid('assigned_to').references(() => users.id, { onDelete: 'set null' }),
+    acknowledgedAt: ts('acknowledged_at'),
+    ackDueAt: ts('ack_due_at').notNull(),
+    resolveDueAt: ts('resolve_due_at').notNull(),
+    resolvedAt: ts('resolved_at'),
+    resolution: varchar('resolution', { length: 2000 }),
+    closedAt: ts('closed_at'),
+    purgeAfter: ts('purge_after'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('grievance_cases_ref_unique').on(t.ref),
+    index('grievance_cases_status_idx').on(t.status, t.resolveDueAt),
+    index('grievance_cases_requester_idx').on(t.requesterUserId, t.createdAt),
+    index('grievance_cases_purge_idx').on(t.purgeAfter),
+  ],
+);
+
+export const grievanceCaseLinks = pgTable(
+  'grievance_case_links',
+  {
+    id: uuid('id').primaryKey(),
+    caseId: uuid('case_id')
+      .notNull()
+      .references(() => grievanceCases.id, { onDelete: 'cascade' }),
+    targetType: caseLinkTargetEnum('target_type').notNull(),
+    targetId: uuid('target_id').notNull(),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('grievance_case_links_unique').on(t.caseId, t.targetType, t.targetId),
+    index('grievance_case_links_target_idx').on(t.targetType, t.targetId),
+  ],
+);
+
+export const grievanceCaseEvents = pgTable(
+  'grievance_case_events',
+  {
+    id: uuid('id').primaryKey(),
+    caseId: uuid('case_id')
+      .notNull()
+      .references(() => grievanceCases.id, { onDelete: 'cascade' }),
+    /** null = the requester. */
+    actorId: uuid('actor_id').references(() => users.id, { onDelete: 'set null' }),
+    type: caseEventTypeEnum('type').notNull(),
+    body: varchar('body', { length: 4000 }),
+    data: jsonb('data').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [index('grievance_case_events_case_idx').on(t.caseId, t.createdAt)],
+);
+
+export const legalRequests = pgTable(
+  'legal_requests',
+  {
+    id: uuid('id').primaryKey(),
+    ref: varchar('ref', { length: 20 }).notNull(),
+    agency: varchar('agency', { length: 200 }).notNull(),
+    agencyReference: varchar('agency_reference', { length: 200 }).notNull(),
+    legalBasis: varchar('legal_basis', { length: 300 }).notNull(),
+    receivedAt: ts('received_at').notNull(),
+    dueAt: ts('due_at'),
+    scope: jsonb('scope')
+      .$type<{
+        userIds: string[];
+        deletedAccountIds: string[];
+        groupIds: string[];
+        from: string | null;
+        to: string | null;
+        includeContent: boolean;
+      }>()
+      .notNull(),
+    status: legalStatusEnum('status').notNull().default('open'),
+    /** Encrypted. */
+    notesEncrypted: text('notes_encrypted'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    closedAt: ts('closed_at'),
+    purgeAfter: ts('purge_after'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('legal_requests_ref_unique').on(t.ref),
+    index('legal_requests_status_idx').on(t.status, t.dueAt),
+  ],
+);
+
+/** While a hold is active, the daily purge leaves the item (and what belongs to it) alone. */
+export const legalHolds = pgTable(
+  'legal_holds',
+  {
+    id: uuid('id').primaryKey(),
+    legalRequestId: uuid('legal_request_id')
+      .notNull()
+      .references(() => legalRequests.id, { onDelete: 'restrict' }),
+    targetType: holdTargetEnum('target_type').notNull(),
+    targetId: uuid('target_id').notNull(),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    releasedAt: ts('released_at'),
+    releasedBy: uuid('released_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    index('legal_holds_target_idx')
+      .on(t.targetType, t.targetId)
+      .where(sql`released_at IS NULL`),
+    index('legal_holds_request_idx').on(t.legalRequestId),
+  ],
+);
+
 export const schema = {
   users,
   sessions,
@@ -497,4 +686,11 @@ export const schema = {
   notifications,
   notificationPreferences,
   pushSubscriptions,
+  staffRoles,
+  staffTwoFactor,
+  grievanceCases,
+  grievanceCaseLinks,
+  grievanceCaseEvents,
+  legalRequests,
+  legalHolds,
 };

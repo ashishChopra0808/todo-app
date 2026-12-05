@@ -12,8 +12,9 @@ import {
 } from '@tanstack/react-query';
 import type {
   ActivityDto,
-  AdminReportDetailDto,
-  AdminReportDto,
+  CaseType,
+  GrievanceCreatedDto,
+  MyGrievanceDto,
   CommentDto,
   CommentListResponse,
   GroupCreateInput,
@@ -60,6 +61,7 @@ export const keys = {
   invites: (id: string) => ['groups', 'invites', id] as const,
   invitePreview: (code: string) => ['invite', code] as const,
   admin: ['admin'] as const,
+  grievances: ['grievances'] as const,
   notifications: ['notifications', 'list'] as const,
   unread: ['notifications', 'unread'] as const,
   notificationPrefs: ['notifications', 'prefs'] as const,
@@ -595,67 +597,57 @@ export function useReport() {
   });
 }
 
-export function useIsOwner() {
+/* ---------- Complaints and data requests ("Your requests") ---------- */
+
+export interface RaiseRequestInput {
+  type: CaseType;
+  details: string;
+  link?: { targetType: 'task' | 'comment' | 'group' | 'user'; targetId: string };
+  email?: string;
+  code?: string;
+  name?: string;
+  locale?: 'en' | 'hi';
+}
+
+export function useMyRequests() {
   return useQuery({
-    queryKey: [...keys.admin, 'me'],
-    queryFn: () => get<{ owner: true }>('/api/v1/admin/me'),
-    retry: false,
-    staleTime: Infinity,
+    queryKey: keys.grievances,
+    queryFn: () => get<MyGrievanceDto[]>('/api/v1/me/grievances'),
   });
 }
 
-export function useAdminReports(status: 'open' | 'actioned' | 'dismissed', enabled: boolean) {
+export function useMyRequest(ref: string) {
   return useQuery({
-    queryKey: [...keys.admin, 'reports', status],
-    queryFn: () =>
-      get<{ items: AdminReportDto[]; nextCursor: string | null }>(
-        `/api/v1/admin/reports?status=${status}&limit=100`,
-      ),
-    enabled,
+    queryKey: [...keys.grievances, ref],
+    queryFn: () => get<MyGrievanceDto>(`/api/v1/me/grievances/${encodeURIComponent(ref)}`),
   });
 }
 
-export function useAdminReport(id: string | undefined) {
-  return useQuery({
-    queryKey: [...keys.admin, 'report', id],
-    queryFn: () => get<AdminReportDetailDto>(`/api/v1/admin/reports/${id}`),
-    enabled: !!id,
-  });
-}
-
-export function useResolveReport() {
+export function useRaiseRequest() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      id,
-      ...body
-    }: {
-      id: string;
-      action: 'remove' | 'dismiss';
-      suspendOwner?: boolean;
-      note?: string;
-    }) => post<AdminReportDetailDto>(`/api/v1/admin/reports/${id}/resolve`, body),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.admin }),
+    mutationFn: (input: RaiseRequestInput) =>
+      post<GrievanceCreatedDto>('/api/v1/grievances', input),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.grievances }),
   });
 }
 
-export function useSuspendUser() {
+export function useRequestEmailCode() {
+  return useMutation({
+    mutationFn: (input: { email: string; locale: 'en' | 'hi' }) =>
+      post<void>('/api/v1/grievances/email-code', input),
+  });
+}
+
+export function useRequestMessage(ref: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      userId,
-      suspend,
-      reason,
-    }: {
-      userId: string;
-      suspend: boolean;
-      reason?: string;
-    }) =>
-      post<void>(
-        `/api/v1/admin/users/${userId}/${suspend ? 'suspend' : 'unsuspend'}`,
-        suspend ? { reason } : {},
-      ),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.admin }),
+    mutationFn: (body: string) =>
+      post<MyGrievanceDto>(`/api/v1/me/grievances/${encodeURIComponent(ref)}/messages`, { body }),
+    onSuccess: (data) => {
+      qc.setQueryData([...keys.grievances, ref], data);
+      void qc.invalidateQueries({ queryKey: keys.grievances, exact: true });
+    },
   });
 }
 

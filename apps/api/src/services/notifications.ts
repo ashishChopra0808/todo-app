@@ -164,6 +164,16 @@ export function createNotificationService(d: {
     pushEnabled,
     vapidPublicKey: config.VAPID_PUBLIC_KEY ?? null,
 
+    /** Push to one person's devices outside the task notifications (staff alerts). Never throws. */
+    pushTo(userId: string, payload: { title: string; body: string; url: string; tag: string }) {
+      if (pushEnabled) track(deliverPush(userId, payload));
+    },
+
+    /** Email outside the task notifications (staff alerts). Never throws into the caller. */
+    emailTo(msg: { to: string; subject: string; text: string; purpose: string }) {
+      track(d.email.send(msg));
+    },
+
     /** Waits for push/email deliveries started so far (tests, graceful shutdown). */
     async flush() {
       await Promise.all([...pending]);

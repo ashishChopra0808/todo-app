@@ -143,6 +143,8 @@ export const DAILY_LIMITS = {
   comments: 300,
   reports: 20,
   voiceUploads: 100,
+  /** Complaints and data requests from signed-in people. */
+  grievances: 3,
 } as const;
 export type DailyLimitKind = keyof typeof DAILY_LIMITS;
 
@@ -159,3 +161,121 @@ export const LIMITS = {
   comment: 2000,
   reportDetails: 1000,
 } as const;
+
+/* ───────────────────────── Admin panel ───────────────────────── */
+
+/** Staff roles. Owners listed in OWNER_EMAILS are always owners. */
+export const STAFF_ROLES = ['owner', 'moderator', 'support'] as const;
+export type StaffRole = (typeof STAFF_ROLES)[number];
+
+export const ADMIN = {
+  /** The admin session ends after this long without a request… */
+  sessionIdleMinutes: 30,
+  /** …or this long after it started, whichever comes first. */
+  sessionMaxHours: 8,
+  /** A fresh 2FA code unlocks sensitive actions for this long. */
+  stepUpMinutes: 10,
+  /** Wrong 2FA codes before a 15-minute pause. */
+  codeMaxFailures: 5,
+  codeLockMinutes: 15,
+  backupCodes: 10,
+  /** Cases and legal requests are kept this long after they close (lawyer to confirm). */
+  caseRetentionYears: 3,
+} as const;
+
+/** Reports with these reasons are urgent: removal within 24 hours of the complaint. */
+export const URGENT_REPORT_REASONS = ['child_safety', 'sexual'] as const;
+export const REPORT_PRIORITIES = ['urgent', 'normal'] as const;
+export type ReportPriority = (typeof REPORT_PRIORITIES)[number];
+
+/** Complaints and data-rights requests ("cases"). */
+export const CASE_TYPES = [
+  'content_complaint',
+  'intimate_imagery',
+  'csam',
+  'account',
+  'data_access',
+  'data_correction',
+  'data_erasure',
+  'nomination',
+  'other',
+] as const;
+export type CaseType = (typeof CASE_TYPES)[number];
+/** Moderators handle these; support handles the account and data-rights ones. */
+export const CONTENT_CASE_TYPES: readonly CaseType[] = [
+  'content_complaint',
+  'intimate_imagery',
+  'csam',
+];
+export const DATA_RIGHTS_CASE_TYPES: readonly CaseType[] = [
+  'data_access',
+  'data_correction',
+  'data_erasure',
+  'nomination',
+];
+
+export const CASE_STATUSES = [
+  'new',
+  'acknowledged',
+  'in_progress',
+  'waiting_on_requester',
+  'resolved',
+  'rejected',
+] as const;
+export type CaseStatus = (typeof CASE_STATUSES)[number];
+export const CLOSED_CASE_STATUSES: readonly CaseStatus[] = ['resolved', 'rejected'];
+
+export const CASE_SOURCES = ['in_app', 'web', 'email', 'report', 'other'] as const;
+export type CaseSource = (typeof CASE_SOURCES)[number];
+
+export const CASE_LINK_TARGETS = ['report', 'task', 'comment', 'user', 'group', 'file'] as const;
+export type CaseLinkTarget = (typeof CASE_LINK_TARGETS)[number];
+
+export const CASE_EVENT_TYPES = [
+  'note',
+  'reply_sent',
+  'requester_message',
+  'status_changed',
+  'link_added',
+  'assigned',
+] as const;
+export type CaseEventType = (typeof CASE_EVENT_TYPES)[number];
+
+/**
+ * Legal deadlines, in one place (lawyer to confirm which apply):
+ * IT Rules 2021 rule 3(2): acknowledge in 24 h, resolve in 15 days; intimate images / CSAM
+ * removed within 24 h. DPDP Rules 2025 rule 14: rights requests within 90 days.
+ */
+export const DEADLINES = {
+  ackHours: 24,
+  urgentHours: 24,
+  complaintDays: 15,
+  dataRightsDays: 90,
+} as const;
+
+export const LEGAL_STATUSES = ['open', 'fulfilled', 'rejected', 'closed'] as const;
+export type LegalStatus = (typeof LEGAL_STATUSES)[number];
+
+export const HOLD_TARGETS = [
+  'user',
+  'deleted_account',
+  'group',
+  'task',
+  'comment',
+  'file',
+] as const;
+export type HoldTarget = (typeof HOLD_TARGETS)[number];
+
+/** What a staff role may do. The API checks; the web hides what isn't allowed. */
+export const STAFF_PERMISSIONS = [
+  'reports',
+  'suspend',
+  'users',
+  'reveal',
+  'groups',
+  'cases',
+  'legal',
+  'audit_all',
+  'staff',
+] as const;
+export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];

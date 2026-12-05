@@ -26,7 +26,7 @@ const notifications = createNotificationService({
   avatarUrl: createAvatars(storage),
   log,
 });
-const scheduler = await startScheduler({ redis, db, storage, log, notifications });
+const scheduler = await startScheduler({ config, redis, db, storage, log, notifications });
 log.info('worker started');
 
 process.on('SIGTERM', async () => {

@@ -637,6 +637,18 @@ function DataSection({ me }: { me: MeDto }) {
         </button>
       </div>
       <div className="card stack">
+        <p className="muted">{t('requests.settingsBody')}</p>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <Link to="/requests" className="btn btn--secondary">
+            <Icon name="message" size={18} />
+            {t('requests.title')}
+          </Link>
+          <Link to="/requests/new" className="btn btn--ghost">
+            {t('requests.raise')}
+          </Link>
+        </div>
+      </div>
+      <div className="card stack">
         <p className="muted">{t('settings.privacy.deleteBody')}</p>
         <button type="button" className="btn btn--danger-ghost" onClick={() => setOpen(true)}>
           <Icon name="trash" size={18} />

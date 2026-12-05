@@ -28,6 +28,9 @@ const STATUS: Partial<Record<ErrorCode, number>> = {
   not_a_member: 400,
   sms_unavailable: 503,
   too_many_attempts: 429,
+  two_factor_setup_required: 403,
+  admin_session_required: 403,
+  step_up_required: 403,
   internal: 500,
 };
 

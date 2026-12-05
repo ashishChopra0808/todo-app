@@ -6,13 +6,22 @@ import type {
   GroupKind,
   GroupRole,
   InviteChannel,
+  CaseEventType,
+  CaseLinkTarget,
+  CaseSource,
+  CaseStatus,
+  CaseType,
+  HoldTarget,
+  LegalStatus,
   ReportAction,
+  ReportPriority,
   ReportReason,
   ReportStatus,
   ReportTarget,
   TaskPriority,
   TaskSource,
   TaskStatus,
+  StaffRole,
   Theme,
 } from './enums';
 
@@ -192,6 +201,10 @@ export interface AdminReportDto {
   resolvedAt: string | null;
   /** How many open reports point at the same item. */
   sameTargetOpen: number;
+  priority: ReportPriority;
+  /** Resolve by: 24 hours for urgent reports, 15 days otherwise. */
+  dueAt: string | null;
+  caseId: string | null;
 }
 
 export interface AdminReportDetailDto extends AdminReportDto {
@@ -204,6 +217,18 @@ export interface AdminReportDetailDto extends AdminReportDto {
   group: GroupRef | null;
   /** Nearby comments or the task for context. */
   context: Array<{ label: string; text: string; at: string }>;
+  /** A reported voice task or voice reply: a short-lived link to play it. */
+  audio: AudioDto | null;
+  /** Other reports against the same person, newest first (repeat offenders). */
+  earlier: Array<{
+    id: string;
+    targetType: ReportTarget;
+    reason: ReportReason;
+    status: ReportStatus;
+    createdAt: string;
+  }>;
+  /** The content was removed by a moderator and can be restored. */
+  restorable: boolean;
 }
 
 export interface AudioDto {
@@ -298,3 +323,221 @@ export interface SimpleHomeDto {
 export type SimpleConversationDto =
   | { kind: 'person'; person: SimplePersonDto; items: SimpleItemDto[] }
   | { kind: 'group'; group: SimpleGroupDto; items: SimpleItemDto[] };
+
+/* ───────────────────────── Admin panel ───────────────────────── */
+
+export interface AdminMeDto {
+  role: StaffRole;
+  name: string;
+  twoFactorEnabled: boolean;
+  /** When the admin session ends if nothing happens (null = no admin session). */
+  sessionExpiresAt: string | null;
+  /** Sensitive actions are unlocked until this time (null = locked). */
+  stepUpUntil: string | null;
+}
+
+export interface TwoFactorSetupDto {
+  /** otpauth:// link for authenticator apps (also shown as a QR code). */
+  otpauthUrl: string;
+  /** The same secret, for typing in by hand. */
+  secret: string;
+}
+
+export interface BackupCodesDto {
+  backupCodes: string[];
+}
+
+export interface AdminHomeDto {
+  reports: { urgent: number; open: number; overdue: number } | null;
+  cases: { open: number; dueToday: number; overdue: number; unassigned: number } | null;
+  legal: { open: number; dueSoon: number; overdue: number } | null;
+}
+
+export interface StaffDto {
+  userId: string;
+  name: string;
+  emailMasked: string;
+  role: StaffRole;
+  /** Listed in OWNER_EMAILS: can't be removed here. */
+  fixed: boolean;
+  twoFactorEnabled: boolean;
+  grantedAt: string | null;
+}
+
+export interface AdminUserSummaryDto {
+  id: string;
+  name: string;
+  emailMasked: string | null;
+  phoneMasked: string | null;
+  verified: boolean;
+  suspended: boolean;
+  createdAt: string;
+}
+
+export interface AdminUserDetailDto extends AdminUserSummaryDto {
+  emailVerified: boolean;
+  phoneVerified: boolean;
+  lockedUntil: string | null;
+  suspensionReason: string | null;
+  lastActiveAt: string | null;
+  staffRole: StaffRole | null;
+  counts: {
+    groups: number;
+    sessions: number;
+    tasksCreated: number;
+    reportsBy: number;
+    reportsAgainst: number;
+    openReportsAgainst: number;
+  };
+  reportsAgainst: Array<{
+    id: string;
+    targetType: ReportTarget;
+    reason: ReportReason;
+    status: ReportStatus;
+    createdAt: string;
+  }>;
+  cases: Array<{ id: string; ref: string; type: CaseType; status: CaseStatus }>;
+  /** False when this is your own account: staff can't act on themselves here. */
+  actionable: boolean;
+}
+
+export interface AdminGroupDto {
+  id: string;
+  name: string;
+  icon: string | null;
+  kind: GroupKind;
+  memberCount: number;
+  admins: UserRef[];
+  createdAt: string;
+  deleted: boolean;
+  removed: boolean;
+  reports: Array<{
+    id: string;
+    reason: ReportReason;
+    status: ReportStatus;
+    targetType: ReportTarget;
+    createdAt: string;
+  }>;
+}
+
+export interface CaseSummaryDto {
+  id: string;
+  ref: string;
+  type: CaseType;
+  source: CaseSource;
+  status: CaseStatus;
+  priority: ReportPriority;
+  summary: string;
+  requester: { userId: string | null; name: string | null; contactMasked: string | null };
+  assignedTo: UserRef | null;
+  createdAt: string;
+  ackDueAt: string;
+  resolveDueAt: string;
+  acknowledgedAt: string | null;
+  resolvedAt: string | null;
+  overdue: boolean;
+}
+
+export interface CaseEventDto {
+  id: string;
+  type: CaseEventType;
+  actor: UserRef | null;
+  /** Requester messages and replies; internal notes are staff-only. */
+  body: string | null;
+  data: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface CaseLinkDto {
+  id: string;
+  targetType: CaseLinkTarget;
+  targetId: string;
+  /** A short description of the linked item (title, excerpt, name). */
+  label: string;
+  /** Extra facts: status, removed, who wrote it. */
+  detail: string | null;
+  /** For a linked report: open it in the reports queue. */
+  reportId: string | null;
+}
+
+export interface CaseDetailDto extends CaseSummaryDto {
+  resolution: string | null;
+  requesterLocale: string;
+  /** Replies go by email to this masked address (null: only in the app). */
+  replyChannel: 'email' | 'in_app';
+  events: CaseEventDto[];
+  links: CaseLinkDto[];
+}
+
+export interface CaseListResponse {
+  items: CaseSummaryDto[];
+  nextCursor: string | null;
+}
+
+/** What a person sees of their own complaint or request. */
+export interface MyGrievanceDto {
+  ref: string;
+  type: CaseType;
+  status: CaseStatus;
+  details: string;
+  createdAt: string;
+  resolveDueAt: string;
+  resolvedAt: string | null;
+  resolution: string | null;
+  messages: Array<{ from: 'you' | 'team'; body: string; at: string }>;
+}
+
+export interface GrievanceCreatedDto {
+  ref: string;
+  resolveDueAt: string;
+}
+
+export interface LegalRequestDto {
+  id: string;
+  ref: string;
+  agency: string;
+  agencyReference: string;
+  legalBasis: string;
+  receivedAt: string;
+  dueAt: string | null;
+  status: LegalStatus;
+  scope: {
+    userIds: string[];
+    deletedAccountIds: string[];
+    groupIds: string[];
+    from: string | null;
+    to: string | null;
+    includeContent: boolean;
+  };
+  notes: string | null;
+  createdBy: UserRef | null;
+  createdAt: string;
+  closedAt: string | null;
+  holds: LegalHoldDto[];
+}
+
+export interface LegalHoldDto {
+  id: string;
+  legalRequestId: string;
+  targetType: HoldTarget;
+  targetId: string;
+  createdAt: string;
+  releasedAt: string | null;
+}
+
+export interface AuditEntryDto {
+  id: string;
+  action: string;
+  actor: UserRef | null;
+  targetType: string | null;
+  targetId: string | null;
+  metadata: Record<string, unknown>;
+  ipHash: string | null;
+  requestId: string | null;
+  createdAt: string;
+}
+
+export interface AuditListResponse {
+  items: AuditEntryDto[];
+  nextCursor: string | null;
+}

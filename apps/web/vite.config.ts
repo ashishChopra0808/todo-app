@@ -58,7 +58,8 @@ export default defineConfig({
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,svg,png}'],
         // The password-strength dictionaries are large and only needed on sign-up/reset screens.
-        globIgnores: ['**/password-*.js'],
+        // The admin area is for staff only: never downloaded by everyone's service worker.
+        globIgnores: ['**/password-*.js', '**/admin*.js'],
       },
     }),
   ],

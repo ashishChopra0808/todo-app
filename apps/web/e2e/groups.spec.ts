@@ -1,5 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { PASSWORD, expectAccessible, signUpAndVerify, signUpByEmail, uniqueEmail } from './helpers';
+import {
+  PASSWORD,
+  expectAccessible,
+  ownerPage,
+  signUpAndVerify,
+  signUpByEmail,
+  uniqueEmail,
+} from './helpers';
 
 const isWide = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;
 
@@ -106,15 +113,8 @@ test('group → invite by link → second person joins → assign → done + com
   await expect(asha.getByText("Thanks. We'll review it.")).toBeVisible();
 
   // 7. The owner removes it from the review page; Asha sees the placeholder.
-  await signUpByEmail(owner, 'owner@e2e.test', 'App Owner').catch(async () => {
-    // Already exists from the other project run: log in instead.
-    await owner.goto('/sign-in');
-    await owner.getByRole('textbox', { name: 'Email' }).fill('owner@e2e.test');
-    await owner.getByLabel('Password', { exact: true }).fill('mango-river-lamp-91');
-    await owner.getByRole('button', { name: 'Log in' }).click();
-    await expect(owner).toHaveURL(/\/today/);
-  });
-  await owner.goto('/admin');
+  await ownerPage(owner);
+  await owner.goto('/admin/reports');
   await owner
     .getByRole('link', { name: /Comment · Spam or scam/ })
     .first()

@@ -7,11 +7,17 @@ import type { Storage } from '../services/storage';
 import type { NotificationService } from '../services/notifications';
 import { runMaintenance } from './maintenance';
 import { runReminders } from './reminders';
+import { purgeStaffRecords, runStaffDigest } from './staff-digest';
+import type { Config } from '../config';
 
 const QUEUE = 'maintenance';
 
-/** Registers the daily maintenance job (03:15 IST) and the 15-minute reminders, and runs them. */
+/**
+ * Registers and runs: daily maintenance (03:15 IST), reminders every 15 minutes, and the staff
+ * digest (09:00 IST).
+ */
 export async function startScheduler(opts: {
+  config: Config;
   redis: RedisClient;
   db: Db;
   storage: Storage;
@@ -24,6 +30,11 @@ export async function startScheduler(opts: {
     'daily-maintenance',
     { pattern: '15 3 * * *', tz: 'Asia/Kolkata' },
     { name: 'maintenance' },
+  );
+  await queue.upsertJobScheduler(
+    'staff-digest',
+    { pattern: '0 9 * * *', tz: 'Asia/Kolkata' },
+    { name: 'staff-digest' },
   );
   await queue.upsertJobScheduler(
     'reminders',
@@ -40,7 +51,16 @@ export async function startScheduler(opts: {
           opts.log.info({ job: 'reminders', ...result }, 'reminders sent');
         return result;
       }
-      const result = await runMaintenance(opts.db, opts.storage);
+      if (job.name === 'staff-digest') {
+        const result = await runStaffDigest(opts);
+        await opts.notifications.flush();
+        opts.log.info({ job: 'staff-digest', ...result }, 'staff digest sent');
+        return result;
+      }
+      const result = {
+        ...(await runMaintenance(opts.db, opts.storage)),
+        ...(await purgeStaffRecords(opts.db)),
+      };
       const pruned = await opts.notifications.prune();
       opts.log.info(
         { job: 'maintenance', ...result, prunedNotifications: pruned },

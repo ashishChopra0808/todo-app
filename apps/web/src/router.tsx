@@ -47,7 +47,32 @@ const GroupSettingsPage = lazyRouteComponent(
   'GroupSettingsPage',
 );
 const JoinPage = lazyRouteComponent(() => import('./routes/join'), 'JoinPage');
-const AdminPage = lazyRouteComponent(() => import('./routes/admin'), 'AdminPage');
+// Admin area: its own chunks (never precached; see vite.config.ts), loaded only by staff.
+const adminChunk = () => import('./routes/admin');
+const AdminLayout = lazyRouteComponent(adminChunk, 'AdminLayout');
+const AdminHomePage = lazyRouteComponent(adminChunk, 'AdminHomePage');
+const AdminReportsPage = lazyRouteComponent(
+  () => import('./routes/admin-reports'),
+  'AdminReportsPage',
+);
+const adminCasesChunk = () => import('./routes/admin-cases');
+const AdminCasesPage = lazyRouteComponent(adminCasesChunk, 'AdminCasesPage');
+const AdminCasePage = lazyRouteComponent(adminCasesChunk, 'AdminCasePage');
+const AdminNewCasePage = lazyRouteComponent(adminCasesChunk, 'AdminNewCasePage');
+const adminUsersChunk = () => import('./routes/admin-users');
+const AdminUsersPage = lazyRouteComponent(adminUsersChunk, 'AdminUsersPage');
+const AdminUserPage = lazyRouteComponent(adminUsersChunk, 'AdminUserPage');
+const AdminGroupPage = lazyRouteComponent(adminUsersChunk, 'AdminGroupPage');
+const adminLegalChunk = () => import('./routes/admin-legal');
+const AdminLegalPage = lazyRouteComponent(adminLegalChunk, 'AdminLegalPage');
+const AdminNewLegalPage = lazyRouteComponent(adminLegalChunk, 'AdminNewLegalPage');
+const AdminLegalDetailPage = lazyRouteComponent(adminLegalChunk, 'AdminLegalDetailPage');
+const AdminAuditPage = lazyRouteComponent(() => import('./routes/admin-audit'), 'AdminAuditPage');
+const AdminStaffPage = lazyRouteComponent(() => import('./routes/admin-staff'), 'AdminStaffPage');
+const requestsChunk = () => import('./routes/requests');
+const RequestsPage = lazyRouteComponent(requestsChunk, 'RequestsPage');
+const NewRequestPage = lazyRouteComponent(requestsChunk, 'NewRequestPage');
+const RequestPage = lazyRouteComponent(requestsChunk, 'RequestPage');
 const VoiceTaskPage = lazyRouteComponent(() => import('./routes/task-form'), 'VoiceTaskPage');
 const InboxPage = lazyRouteComponent(() => import('./routes/inbox'), 'InboxPage');
 const SimpleHomePage = lazyRouteComponent(() => import('./routes/simple'), 'SimpleHomePage');
@@ -335,14 +360,139 @@ const groupSettings = createRoute({
   path: '/groups/$id/settings',
   component: GroupSettingsPage,
 });
-const admin = createRoute({
+const adminRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/admin',
-  validateSearch: (s: Record<string, unknown>): { status?: string; report?: string } => ({
+  component: AdminLayout,
+});
+const adminHome = createRoute({
+  getParentRoute: () => adminRoute,
+  path: '/',
+  component: AdminHomePage,
+});
+const adminReports = createRoute({
+  getParentRoute: () => adminRoute,
+  path: '/reports',
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { status?: string; report?: string; priority?: string; overdue?: string } => ({
     status: str(s.status),
     report: str(s.report),
+    priority: str(s.priority),
+    overdue: str(s.overdue),
   }),
-  component: AdminPage,
+  component: AdminReportsPage,
+});
+const adminCases = createRoute({
+  getParentRoute: () => adminRoute,
+  path: '/cases',
+  validateSearch: (s: Record<string, unknown>): { view?: string; type?: string } => ({
+    view: str(s.view),
+    type: str(s.type),
+  }),
+  component: AdminCasesPage,
+});
+const adminNewCase = createRoute({
+  getParentRoute: () => adminRoute,
+  path: '/cases/new',
+  validateSearch: (s: Record<string, unknown>): { report?: string } => ({ report: str(s.report) }),
+  component: AdminNewCasePage,
+});
+const adminCase = createRoute({
+  getParentRoute: () => adminRoute,
+  path: '/cases/$id',
+  component: AdminCasePage,
+});
+const adminUsers = createRoute({
+  getParentRoute: () => adminRoute,
+  path: '/users',
+  validateSearch: (s: Record<string, unknown>): { q?: string } => ({ q: str(s.q) }),
+  component: AdminUsersPage,
+});
+const adminUser = createRoute({
+  getParentRoute: () => adminRoute,
+  path: '/users/$id',
+  component: AdminUserPage,
+});
+const adminGroup = createRoute({
+  getParentRoute: () => adminRoute,
+  path: '/groups/$id',
+  component: AdminGroupPage,
+});
+const adminLegal = createRoute({
+  getParentRoute: () => adminRoute,
+  path: '/legal',
+  validateSearch: (s: Record<string, unknown>): { status?: string } => ({ status: str(s.status) }),
+  component: AdminLegalPage,
+});
+const adminNewLegal = createRoute({
+  getParentRoute: () => adminRoute,
+  path: '/legal/new',
+  component: AdminNewLegalPage,
+});
+const adminLegalOne = createRoute({
+  getParentRoute: () => adminRoute,
+  path: '/legal/$id',
+  component: AdminLegalDetailPage,
+});
+const adminAudit = createRoute({
+  getParentRoute: () => adminRoute,
+  path: '/audit',
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): {
+    action?: string;
+    actor?: string;
+    targetType?: string;
+    targetId?: string;
+    from?: string;
+    to?: string;
+  } => ({
+    action: str(s.action),
+    actor: str(s.actor),
+    targetType: str(s.targetType),
+    targetId: str(s.targetId),
+    from: str(s.from),
+    to: str(s.to),
+  }),
+  component: AdminAuditPage,
+});
+const adminStaff = createRoute({
+  getParentRoute: () => adminRoute,
+  path: '/staff',
+  component: AdminStaffPage,
+});
+const adminTree = adminRoute.addChildren([
+  adminHome,
+  adminReports,
+  adminCases,
+  adminNewCase,
+  adminCase,
+  adminUsers,
+  adminUser,
+  adminGroup,
+  adminLegal,
+  adminNewLegal,
+  adminLegalOne,
+  adminAudit,
+  adminStaff,
+]);
+
+const requestsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/requests',
+  component: RequestsPage,
+});
+const newRequest = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/requests/new',
+  validateSearch: (s: Record<string, unknown>): { about?: string } => ({ about: str(s.about) }),
+  component: NewRequestPage,
+});
+const requestDetail = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/requests/$ref',
+  component: RequestPage,
 });
 /** Invite links. Works signed out (shows the group and asks to log in or sign up). */
 const join = createRoute({
@@ -378,7 +528,10 @@ const routeTree = rootRoute.addChildren([
     groupsRoute,
     group,
     groupSettings,
-    admin,
+    adminTree,
+    requestsRoute,
+    newRequest,
+    requestDetail,
     welcome,
   ]),
   suspended,

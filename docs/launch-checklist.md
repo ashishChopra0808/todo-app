@@ -14,7 +14,19 @@ or a person; everything else is already in the code and checked by CI.
       them (every device would have to turn push on again).
 - [ ] **Google sign-in**: production redirect URI added in Google Cloud.
 - [ ] **Sentry** DSNs set for web (`VITE_SENTRY_DSN`) and API (`SENTRY_DSN`).
-- [ ] **OWNER_EMAILS** set to the account(s) that review reports.
+- [ ] **OWNER_EMAILS** set to your account. Open `/admin` once and set up two-step verification with an
+      authenticator app; keep the backup codes away from your phone.
+- [ ] **Cloudflare Access** in front of the admin panel (free plan; needed before production, which
+      refuses to start without it):
+  1. Cloudflare dashboard → **Zero Trust** → choose a team name (e.g. `todo-app`). Plan: Free.
+  2. **Access → Applications → Add an application → Self-hosted.** Name: `ToDo admin`. Add two
+     public hostnames on your domain: path `admin` and path `api/v1/admin`.
+  3. Policy: **Allow**, Include → **Emails** → your staff emails. Login method: one-time PIN.
+  4. Copy the application's **Audience (AUD) tag** (Overview tab).
+  5. Railway `api` variables: `ADMIN_REQUIRE_ACCESS=true`,
+     `CF_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com`, `CF_ACCESS_AUD=<the tag>`.
+  6. Check: in a private window, `/admin` asks for the Cloudflare email code first. Calling the
+     Railway URL's `/api/v1/admin/me` directly returns 404.
 - [ ] **Uptime monitor** on `https://<domain>/api/health` and `<railway url>/health/ready`.
       `/health/ready` also shows `version` (the deployed commit) and `ms.database` / `ms.redis`
       (should be under 10; higher means the database or Redis is in a different region).
@@ -25,7 +37,12 @@ or a person; everything else is already in the code and checked by CI.
 
 - [ ] Privacy policy, Terms and acceptable use reviewed by a lawyer (draft text under `legal` in
       `packages/i18n/src/locales/en.json` and `hi.json`, shown at `/legal/...`).
-- [ ] Grievance officer named, with a working email (IT Rules 2021, DPDP Act).
+- [ ] Grievance officer named, with a working email (IT Rules 2021, DPDP Act). Put the name and email
+      in `legal.grievance.officerValue` / `emailValue` (en + hi). Complaints sent there are entered in
+      **Admin → Cases → New case**; the app and the grievance page create cases directly.
+- [ ] Lawyer confirms the deadlines in `packages/shared/src/enums.ts` (`DEADLINES`), how long to keep
+      closed cases and legal requests (`ADMIN.caseRetentionYears`, 3 years), and how to check a legal
+      request is genuine before revealing anything.
 - [ ] Hindi text reviewed by a native speaker (strings in `packages/i18n/src/locales/hi.json`).
 
 ## 3. Backups

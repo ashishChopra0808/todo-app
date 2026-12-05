@@ -1,17 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import {
-  adminReportListQuerySchema,
   commentCreateSchema,
   commentListQuerySchema,
   commentUpdateSchema,
   reportCreateSchema,
-  reportResolveSchema,
-  suspendSchema,
   uuidSchema,
 } from '@todo/shared';
-import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AppDeps } from '../app';
-import { notFound } from '../lib/errors';
 import { auditMeta } from './context';
 
 export function commentRoutes(app: FastifyInstance, deps: AppDeps) {
@@ -59,46 +54,4 @@ export function commentRoutes(app: FastifyInstance, deps: AppDeps) {
       return reply.status(result.created ? 201 : 200).send({ id: result.id });
     },
   );
-}
-
-/** Owner-only routes. Everyone else gets a plain 404, as if they didn't exist. */
-export function adminRoutes(app: FastifyInstance, deps: AppDeps) {
-  const requireOwner = async (req: FastifyRequest, reply: FastifyReply) => {
-    await deps.requireUser(req, reply);
-    if (!deps.reports.isOwner(req.user)) throw notFound();
-  };
-  const pre = { preHandler: requireOwner };
-  const id = (params: unknown) => uuidSchema.parse((params as { id: string }).id);
-
-  app.get('/api/v1/admin/me', pre, async () => ({ owner: true }));
-
-  app.get('/api/v1/admin/reports', pre, async (req) =>
-    deps.reports.list(adminReportListQuerySchema.parse(req.query)),
-  );
-
-  app.get('/api/v1/admin/reports/:id', pre, async (req) => deps.reports.detail(id(req.params)));
-
-  app.post('/api/v1/admin/reports/:id/resolve', pre, async (req) =>
-    deps.reports.resolve(
-      req.user!,
-      id(req.params),
-      reportResolveSchema.parse(req.body),
-      auditMeta(req),
-    ),
-  );
-
-  app.post('/api/v1/admin/users/:id/suspend', pre, async (req, reply) => {
-    await deps.reports.suspend(
-      req.user!,
-      id(req.params),
-      suspendSchema.parse(req.body).reason,
-      auditMeta(req),
-    );
-    return reply.status(204).send();
-  });
-
-  app.post('/api/v1/admin/users/:id/unsuspend', pre, async (req, reply) => {
-    await deps.reports.unsuspend(req.user!, id(req.params), auditMeta(req));
-    return reply.status(204).send();
-  });
 }

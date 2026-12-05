@@ -1,277 +1,321 @@
-import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { useState } from 'react';
+import { Link, Outlet, useRouterState } from '@tanstack/react-router';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AdminReportDto } from '@todo/shared';
+import { staffCan, type StaffPermission } from '@todo/shared';
 import {
-  useAdminReport,
-  useAdminReports,
-  useIsOwner,
-  useMe,
-  useResolveReport,
-  useSuspendUser,
-} from '../api/queries';
-import { FormError } from '../components/Field';
-import { NotFoundPage } from './misc';
-import { EmptyState, ErrorState, LoadingList, Spinner } from '../components/States';
-import { useToast } from '../components/Toasts';
+  useAdminHome,
+  useAdminMe,
+  useConfirmTwoFactor,
+  useEndAdminSession,
+  useStartAdminSession,
+  useTwoFactorSetup,
+} from '../api/admin';
+import { useMe } from '../api/queries';
+import { ErrorState, LoadingList, Spinner } from '../components/States';
 import { errorMessage } from '../lib/errors';
-import { formatDateTime } from '../lib/format';
+import { formatTime } from '../lib/format';
 import { intlLocale } from '../lib/i18n';
+import {
+  AdminCtx,
+  BackupCodes,
+  CodeForm,
+  FormError,
+  QrCode,
+  StepUpProvider,
+  useAdminSessionWatch,
+} from './admin-bits';
+import { NotFoundPage } from './misc';
 
-type Status = 'open' | 'actioned' | 'dismissed';
-
-/** Shows a snapshot/current record as label: value lines (plain text, never HTML). */
-function Record({ data }: { data: Record<string, unknown> | null }) {
-  const { t } = useTranslation();
-  if (!data) return <p className="muted">{t('admin.purged')}</p>;
-  const lines = Object.entries(data)
-    .filter(([, v]) => v !== null && v !== undefined && v !== '')
-    .map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`);
-  return <pre className="evidence">{lines.join('\n')}</pre>;
+/** Search engines: never index the admin area (the server also sends X-Robots-Tag). */
+function useNoIndex() {
+  useEffect(() => {
+    const meta = document.createElement('meta');
+    meta.name = 'robots';
+    meta.content = 'noindex, nofollow';
+    document.head.appendChild(meta);
+    return () => meta.remove();
+  }, []);
 }
 
-function Detail({ id, tz, onClosed }: { id: string; tz: string; onClosed: () => void }) {
+function TwoFactorSetup({ onDone }: { onDone: () => void }) {
   const { t } = useTranslation();
-  const toast = useToast();
-  const report = useAdminReport(id);
-  const resolve = useResolveReport();
-  const suspend = useSuspendUser();
-  const [note, setNote] = useState('');
-  const [alsoSuspend, setAlsoSuspend] = useState(false);
+  const setup = useTwoFactorSetup();
+  const confirm = useConfirmTwoFactor();
+  const [codes, setCodes] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const start = setup.mutate;
+  useEffect(() => start(), [start]);
 
-  if (report.isPending) return <LoadingList rows={4} />;
-  if (report.isError) return <ErrorState message={errorMessage(report.error, t)} />;
-  const r = report.data;
-  const open = r.status === 'open';
-
-  async function act(action: 'remove' | 'dismiss') {
-    setError(null);
-    try {
-      await resolve.mutateAsync({
-        id,
-        action,
-        suspendOwner: action === 'remove' && alsoSuspend,
-        note: note || undefined,
-      });
-      toast(t('admin.closed'));
-      onClosed();
-    } catch (err) {
-      setError(errorMessage(err, t));
-    }
-  }
+  if (codes)
+    return (
+      <section className="card stack-lg" aria-labelledby="tf-done">
+        <h2 id="tf-done" className="section-title">
+          {t('admin.twoFactor.backupTitle')}
+        </h2>
+        <BackupCodes codes={codes} />
+        <button type="button" className="btn btn--primary" onClick={onDone}>
+          {t('admin.twoFactor.saved')}
+        </button>
+      </section>
+    );
 
   return (
-    <article className="card stack-lg" aria-labelledby="report-title">
-      <header className="stack" style={{ gap: 4 }}>
-        <h2 id="report-title" className="section-title">
-          {t(`admin.targets.${r.targetType}`)} · {t(`report.reasons.${r.reason}`)}
-        </h2>
-        <p className="meta">
-          {t('admin.reportedBy', { name: r.reporter?.name ?? '—' })} ·{' '}
-          {formatDateTime(r.createdAt, tz, intlLocale())}
-          {r.group &&
-            (r.group.kind === 'direct'
-              ? ` · ${t('admin.privateChat')}`
-              : ` · ${r.group.icon ?? ''} ${r.group.name}`)}
-        </p>
-        {r.sameTargetOpen > 1 && (
-          <p className="meta" style={{ color: 'var(--color-alert)', fontWeight: 600 }}>
-            {t('admin.sameTarget', { count: r.sameTargetOpen })}
-          </p>
-        )}
-      </header>
-      {r.details && (
-        <section className="stack">
-          <h3 className="field__label">{t('admin.details')}</h3>
-          <p className="evidence">{r.details}</p>
-        </section>
+    <section className="card stack-lg" aria-labelledby="tf-title">
+      <h2 id="tf-title" className="section-title">
+        {t('admin.twoFactor.title')}
+      </h2>
+      <p>{t('admin.twoFactor.intro')}</p>
+      {setup.isPending && <LoadingList rows={2} />}
+      {setup.isError && (
+        <ErrorState message={errorMessage(setup.error, t)} onRetry={() => start()} />
       )}
-      <section className="stack">
-        <h3 className="field__label">{t('admin.snapshot')}</h3>
-        <Record data={r.snapshot} />
-      </section>
-      <section className="stack">
-        <h3 className="field__label">{t('admin.current')}</h3>
-        <Record data={r.current} />
-      </section>
-      {r.context.length > 0 && (
-        <section className="stack">
-          <h3 className="field__label">{t('admin.context')}</h3>
-          <ol className="activity">
-            {r.context.map((c, i) => (
-              <li key={i}>
-                <span>
-                  <strong>{c.label}:</strong> {c.text}
-                </span>
-                <time className="meta" dateTime={c.at}>
-                  {formatDateTime(c.at, tz, intlLocale())}
-                </time>
-              </li>
-            ))}
+      {setup.data && (
+        <>
+          <ol className="stack" style={{ paddingInlineStart: 20 }}>
+            <li>{t('admin.twoFactor.step1')}</li>
+            <li>
+              {t('admin.twoFactor.step2')}
+              <div className="qr-wrap">
+                <QrCode text={setup.data.otpauthUrl} label={t('admin.twoFactor.qrLabel')} />
+              </div>
+              <p className="meta">
+                {t('admin.twoFactor.manual')} <code className="secret">{setup.data.secret}</code>
+              </p>
+              <a className="btn btn--ghost btn--small" href={setup.data.otpauthUrl}>
+                {t('admin.twoFactor.openApp')}
+              </a>
+            </li>
+            <li>{t('admin.twoFactor.step3')}</li>
           </ol>
-        </section>
-      )}
-      {r.owner && (
-        <section className="row" style={{ justifyContent: 'space-between' }}>
-          <span>
-            <span className="field__label">{t('admin.owner')}: </span>
-            {r.owner.name}
-            {r.owner.suspended && <span className="badge-ok"> {t('admin.suspended')}</span>}
-          </span>
-          {r.owner.suspended && (
-            <button
-              type="button"
-              className="btn btn--ghost btn--small"
-              disabled={suspend.isPending}
-              onClick={() =>
-                suspend.mutate(
-                  { userId: r.owner!.id, suspend: false },
-                  { onSuccess: () => toast(t('admin.unsuspended')) },
-                )
-              }
-            >
-              {t('admin.unsuspend')}
-            </button>
-          )}
-        </section>
-      )}
-      {open ? (
-        <section className="stack">
-          <label className="field__label" htmlFor="resolve-note">
-            {t('admin.note')}
-          </label>
-          <textarea
-            id="resolve-note"
-            className="input"
-            rows={2}
-            maxLength={500}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
+          <CodeForm
+            label={t('admin.code.label')}
+            submitLabel={t('admin.twoFactor.confirm')}
+            allowBackup={false}
+            pending={confirm.isPending}
+            error={error}
+            onSubmit={(code) =>
+              confirm.mutate(code, {
+                onSuccess: (r) => setCodes(r.backupCodes),
+                onError: (err) => setError(errorMessage(err, t)),
+              })
+            }
           />
-          {r.owner && r.targetType !== 'user' && !r.owner.suspended && (
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={alsoSuspend}
-                onChange={(e) => setAlsoSuspend(e.target.checked)}
-              />
-              <span>{t('admin.alsoSuspend', { name: r.owner.name })}</span>
-            </label>
-          )}
-          <FormError message={error} />
-          <div className="row">
-            <button
-              type="button"
-              className="btn btn--danger"
-              disabled={resolve.isPending}
-              onClick={() => void act('remove')}
-            >
-              {resolve.isPending && <Spinner />}
-              {r.targetType === 'user' ? t('admin.suspendUser') : t('admin.remove')}
-            </button>
-            <button
-              type="button"
-              className="btn btn--secondary"
-              disabled={resolve.isPending}
-              onClick={() => void act('dismiss')}
-            >
-              {t('admin.dismiss')}
-            </button>
-          </div>
-        </section>
-      ) : (
-        <p className="meta">
-          {t(`admin.status.${r.status}`)}
-          {r.resolvedAt && ` · ${formatDateTime(r.resolvedAt, tz, intlLocale())}`}
-        </p>
+        </>
       )}
-    </article>
+    </section>
   );
 }
 
-/** Owner-only review page. It isn't linked anywhere; everyone else sees "page not found". */
-export function AdminPage() {
+function CodePrompt() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as { status?: string; report?: string };
-  const owner = useIsOwner();
-  const me = useMe();
-  const tz = me.data?.timeZone ?? 'Asia/Kolkata';
-  const status: Status =
-    search.status === 'actioned' || search.status === 'dismissed' ? search.status : 'open';
-  const list = useAdminReports(status, owner.isSuccess);
+  const start = useStartAdminSession();
+  return (
+    <section className="card stack-lg" aria-labelledby="code-title" style={{ maxInlineSize: 420 }}>
+      <h2 id="code-title" className="section-title">
+        {t('admin.code.title')}
+      </h2>
+      <p className="muted">{t('admin.code.body')}</p>
+      <CodeForm
+        label={t('admin.code.label')}
+        submitLabel={t('admin.code.submit')}
+        pending={start.isPending}
+        error={start.error ? errorMessage(start.error, t) : null}
+        onSubmit={(code) => start.mutate(code)}
+      />
+    </section>
+  );
+}
 
-  if (owner.isPending) return <LoadingList rows={3} />;
-  if (owner.isError) return <NotFoundPage />;
+const NAV: Array<{ to: string; key: string; perm?: StaffPermission; exact?: boolean }> = [
+  { to: '/admin', key: 'home', exact: true },
+  { to: '/admin/reports', key: 'reports', perm: 'reports' },
+  { to: '/admin/cases', key: 'cases', perm: 'cases' },
+  { to: '/admin/users', key: 'users', perm: 'users' },
+  { to: '/admin/legal', key: 'legal', perm: 'legal' },
+  { to: '/admin/audit', key: 'audit' },
+  { to: '/admin/staff', key: 'staff' },
+];
 
-  const go = (s: { status?: Status; report?: string }) =>
-    void navigate({
-      to: '/admin',
-      search: { status: s.status === 'open' ? undefined : s.status, report: s.report },
-    });
+/**
+ * The admin area. Not linked anywhere in the app. Non-staff see "page not found"; staff set up
+ * 2FA once, then enter a code to open an admin session (30 minutes idle, 8 hours at most).
+ */
+export function AdminLayout() {
+  const { t } = useTranslation();
+  useNoIndex();
+  useAdminSessionWatch();
+  const me = useAdminMe();
+  const user = useMe();
+  const end = useEndAdminSession();
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const tz = user.data?.timeZone ?? 'Asia/Kolkata';
+  const [, rerender] = useState(0);
+
+  if (me.isPending) return <LoadingList rows={3} />;
+  if (me.isError) return <NotFoundPage />;
+  const m = me.data;
+
+  let body;
+  if (!m.twoFactorEnabled)
+    body = <TwoFactorSetup onDone={() => void me.refetch().then(() => rerender((n) => n + 1))} />;
+  else if (!m.sessionExpiresAt) body = <CodePrompt />;
+  else
+    body = (
+      <AdminCtx.Provider value={{ me: m, tz }}>
+        <StepUpProvider>
+          <nav aria-label={t('admin.nav.label')} className="tabs admin-nav">
+            {NAV.filter((n) => !n.perm || staffCan(m.role, n.perm)).map((n) => (
+              <Link
+                key={n.to}
+                to={n.to}
+                className="tab"
+                aria-current={
+                  (n.exact ? path === n.to || path === `${n.to}/` : path.startsWith(n.to))
+                    ? 'page'
+                    : undefined
+                }
+              >
+                {t(`admin.nav.${n.key}`)}
+              </Link>
+            ))}
+          </nav>
+          <Outlet />
+        </StepUpProvider>
+      </AdminCtx.Provider>
+    );
 
   return (
-    <main id="main" className="page" style={{ maxInlineSize: 1100 }}>
-      <h1 className="screen-title">{t('admin.title')}</h1>
-      <nav aria-label={t('admin.tabs')} className="tabs">
-        {(['open', 'actioned', 'dismissed'] as const).map((s) => (
-          <Link
-            key={s}
-            to="/admin"
-            search={{ status: s === 'open' ? undefined : s }}
-            className="tab"
-            aria-current={status === s ? 'page' : undefined}
-          >
-            {t(`admin.status.${s}`)}
-          </Link>
-        ))}
-      </nav>
-      <div className="admin-grid">
-        <section aria-label={t('admin.list')}>
-          {list.isPending ? (
-            <LoadingList rows={4} />
-          ) : list.isError ? (
-            <ErrorState message={errorMessage(list.error, t)} onRetry={() => void list.refetch()} />
-          ) : list.data.items.length === 0 ? (
-            <EmptyState icon="shield" title={t('admin.empty')} />
-          ) : (
-            <ul className="list-card" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-              {list.data.items.map((r: AdminReportDto) => (
-                <li key={r.id}>
-                  <Link
-                    to="/admin"
-                    search={{ status: status === 'open' ? undefined : status, report: r.id }}
-                    className="report-row"
-                    aria-current={search.report === r.id ? 'true' : undefined}
-                  >
-                    <span style={{ fontWeight: 600 }}>
-                      {t(`admin.targets.${r.targetType}`)} · {t(`report.reasons.${r.reason}`)}
-                    </span>
-                    <span className="meta">
-                      {formatDateTime(r.createdAt, tz, intlLocale())}
-                      {r.sameTargetOpen > 1 &&
-                        ` · ${t('admin.sameTarget', { count: r.sameTargetOpen })}`}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        <section aria-live="polite">
-          {search.report ? (
-            <Detail
-              key={search.report}
-              id={search.report}
-              tz={tz}
-              onClosed={() => go({ status })}
-            />
-          ) : (
-            <p className="muted">{t('admin.pick')}</p>
-          )}
-        </section>
-      </div>
+    <main id="main" className="page admin" style={{ maxInlineSize: 1200 }}>
+      <header className="row admin-header">
+        <h1 className="screen-title">{t('admin.title')}</h1>
+        {m.sessionExpiresAt && (
+          <div className="row" style={{ gap: 8 }}>
+            <span className="meta">
+              {t(`admin.roles.${m.role}`)} ·{' '}
+              {t('admin.session.until', { time: formatTime(m.sessionExpiresAt, tz, intlLocale()) })}
+            </span>
+            <button
+              type="button"
+              className="btn btn--secondary btn--small"
+              disabled={end.isPending}
+              onClick={() => end.mutate()}
+            >
+              {end.isPending && <Spinner />}
+              {t('admin.session.lock')}
+            </button>
+          </div>
+        )}
+      </header>
+      {end.isError && <FormError message={errorMessage(end.error, t)} />}
+      {body}
     </main>
+  );
+}
+
+function Counter({
+  to,
+  label,
+  value,
+  tone,
+  search,
+}: {
+  to: string;
+  label: string;
+  value: number;
+  tone?: 'alert';
+  search?: Record<string, unknown>;
+}) {
+  return (
+    <Link
+      to={to}
+      search={search as never}
+      className={`counter card${tone && value ? ' counter--alert' : ''}`}
+    >
+      <span className="counter__value">{value}</span>
+      <span className="counter__label">{label}</span>
+    </Link>
+  );
+}
+
+export function AdminHomePage() {
+  const { t } = useTranslation();
+  const home = useAdminHome();
+  if (home.isPending) return <LoadingList rows={3} />;
+  if (home.isError)
+    return <ErrorState message={errorMessage(home.error, t)} onRetry={() => void home.refetch()} />;
+  const h = home.data;
+  return (
+    <div className="stack-lg">
+      {h.reports && (
+        <section className="stack" aria-labelledby="home-reports">
+          <h2 id="home-reports" className="section-title">
+            {t('admin.nav.reports')}
+          </h2>
+          <div className="counters">
+            <Counter
+              to="/admin/reports"
+              search={{ priority: 'urgent' }}
+              label={t('admin.home.urgentReports')}
+              value={h.reports.urgent}
+              tone="alert"
+            />
+            <Counter
+              to="/admin/reports"
+              search={{ overdue: '1' }}
+              label={t('admin.home.overdueReports')}
+              value={h.reports.overdue}
+              tone="alert"
+            />
+            <Counter
+              to="/admin/reports"
+              label={t('admin.home.openReports')}
+              value={h.reports.open}
+            />
+          </div>
+        </section>
+      )}
+      {h.cases && (
+        <section className="stack" aria-labelledby="home-cases">
+          <h2 id="home-cases" className="section-title">
+            {t('admin.nav.cases')}
+          </h2>
+          <div className="counters">
+            <Counter
+              to="/admin/cases"
+              search={{ view: 'overdue' }}
+              label={t('admin.home.overdueCases')}
+              value={h.cases.overdue}
+              tone="alert"
+            />
+            <Counter to="/admin/cases" label={t('admin.home.dueToday')} value={h.cases.dueToday} />
+            <Counter
+              to="/admin/cases"
+              search={{ view: 'unassigned' }}
+              label={t('admin.home.unassigned')}
+              value={h.cases.unassigned}
+            />
+            <Counter to="/admin/cases" label={t('admin.home.openCases')} value={h.cases.open} />
+          </div>
+        </section>
+      )}
+      {h.legal && (
+        <section className="stack" aria-labelledby="home-legal">
+          <h2 id="home-legal" className="section-title">
+            {t('admin.nav.legal')}
+          </h2>
+          <div className="counters">
+            <Counter
+              to="/admin/legal"
+              label={t('admin.home.legalOverdue')}
+              value={h.legal.overdue}
+              tone="alert"
+            />
+            <Counter to="/admin/legal" label={t('admin.home.legalSoon')} value={h.legal.dueSoon} />
+            <Counter to="/admin/legal" label={t('admin.home.legalOpen')} value={h.legal.open} />
+          </div>
+        </section>
+      )}
+      <p className="meta">{t('admin.home.privacy')}</p>
+    </div>
   );
 }

@@ -1,4 +1,12 @@
-import type { GroupRole, ReportTarget } from './enums';
+import {
+  CASE_TYPES,
+  CONTENT_CASE_TYPES,
+  type CaseType,
+  type GroupRole,
+  type ReportTarget,
+  type StaffPermission,
+  type StaffRole,
+} from './enums';
 
 /**
  * Authorisation rules shared by the API (enforced on every request) and the UI
@@ -110,4 +118,38 @@ export function canReport(
   target: { type: ReportTarget; ownerId: string | null },
 ): boolean {
   return target.ownerId !== actor.id;
+}
+
+/* ───────────────────────── Staff (admin panel) ───────────────────────── */
+
+const STAFF_MATRIX: Record<StaffRole, readonly StaffPermission[]> = {
+  owner: [
+    'reports',
+    'suspend',
+    'users',
+    'reveal',
+    'groups',
+    'cases',
+    'legal',
+    'audit_all',
+    'staff',
+  ],
+  moderator: ['reports', 'suspend', 'groups', 'cases'],
+  support: ['suspend', 'users', 'reveal', 'groups', 'cases'],
+};
+
+export function staffCan(role: StaffRole | null | undefined, permission: StaffPermission): boolean {
+  return !!role && STAFF_MATRIX[role].includes(permission);
+}
+
+/** Moderators see content cases, support sees account and data cases; owners and "other" are shared. */
+export function staffSeesCaseType(role: StaffRole | null | undefined, type: CaseType): boolean {
+  if (!role) return false;
+  if (role === 'owner' || type === 'other') return true;
+  const content = CONTENT_CASE_TYPES.includes(type);
+  return role === 'moderator' ? content : !content;
+}
+
+export function caseTypesFor(role: StaffRole): CaseType[] {
+  return CASE_TYPES.filter((t) => staffSeesCaseType(role, t));
 }

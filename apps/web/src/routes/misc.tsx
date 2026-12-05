@@ -1,10 +1,11 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useSafeBack } from '../lib/nav';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { patch } from '../api/client';
-import { keys } from '../api/queries';
+import { keys, meQuery } from '../api/queries';
+import { GrievanceForm } from '../components/GrievanceForm';
 import { Icon } from '../components/Icon';
 import { LanguageSelect } from '../components/LanguageSelect';
 import { Spinner } from '../components/States';
@@ -49,6 +50,7 @@ export function LegalPage() {
           </dl>
           <p>{t('legal.grievance.timelines')}</p>
           <p className="muted">{t('legal.grievance.include')}</p>
+          <GrievanceSection />
         </>
       ) : (
         Array.from({ length: MAX_SECTIONS }, (_, i) => `s${i + 1}`)
@@ -61,6 +63,28 @@ export function LegalPage() {
           ))
       )}
     </main>
+  );
+}
+
+/** Signed in: raise it from the app (it's then tracked under Your requests). Otherwise: the form. */
+function GrievanceSection() {
+  const { t } = useTranslation();
+  const me = useQuery({ ...meQuery, retry: false });
+  if (me.isPending) return <Spinner label={t('common.loading')} />;
+  return (
+    <section className="stack-lg card" aria-labelledby="raise-title">
+      <h2 id="raise-title">{t('requests.raise')}</h2>
+      {me.data ? (
+        <>
+          <p className="muted">{t('requests.signedInHint')}</p>
+          <Link to="/requests/new" className="btn btn--primary" style={{ alignSelf: 'flex-start' }}>
+            {t('requests.raise')}
+          </Link>
+        </>
+      ) : (
+        <GrievanceForm signedIn={false} />
+      )}
+    </section>
   );
 }
 

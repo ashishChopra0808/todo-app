@@ -30,6 +30,12 @@ export const ERROR_CODES = [
   'daily_limit',
   'not_a_member',
   'sms_unavailable',
+  /** Admin panel: set up two-step verification first. */
+  'two_factor_setup_required',
+  /** Admin panel: enter a 2FA code to start (or continue) the admin session. */
+  'admin_session_required',
+  /** Admin panel: this action needs a fresh 2FA code. */
+  'step_up_required',
   'internal',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];

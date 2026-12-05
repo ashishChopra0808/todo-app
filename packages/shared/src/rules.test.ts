@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { canChangeTaskStatus, canDeleteTask, canEditTask, canViewTask } from './rules';
+import {
+  canChangeTaskStatus,
+  canDeleteTask,
+  canEditTask,
+  canViewTask,
+  staffCan,
+  staffSeesCaseType,
+} from './rules';
 
 const me = { id: 'me' };
 const personal = { createdBy: 'me', assigneeId: 'me', groupId: null };
@@ -92,5 +99,22 @@ describe('group rules', () => {
     expect(canEditComment(member, { authorId: null })).toBe(false);
     expect(canReport(member, { type: 'comment', ownerId: 'm' })).toBe(false);
     expect(canReport(member, { type: 'comment', ownerId: 'a' })).toBe(true);
+  });
+});
+
+describe('staff permissions', () => {
+  it('owners do everything; moderators handle content; support handles accounts', () => {
+    expect(staffCan('owner', 'legal')).toBe(true);
+    expect(staffCan('moderator', 'reports')).toBe(true);
+    expect(staffCan('moderator', 'users')).toBe(false);
+    expect(staffCan('support', 'users')).toBe(true);
+    expect(staffCan('support', 'reports')).toBe(false);
+    expect(staffCan('support', 'legal')).toBe(false);
+    expect(staffCan(null, 'groups')).toBe(false);
+    expect(staffSeesCaseType('moderator', 'csam')).toBe(true);
+    expect(staffSeesCaseType('moderator', 'data_erasure')).toBe(false);
+    expect(staffSeesCaseType('support', 'data_erasure')).toBe(true);
+    expect(staffSeesCaseType('support', 'content_complaint')).toBe(false);
+    expect(staffSeesCaseType('support', 'other')).toBe(true);
   });
 });
