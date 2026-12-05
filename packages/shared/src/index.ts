@@ -12,3 +12,4 @@ export * from './schemas/task';
 export * from './schemas/group';
 export * from './schemas/comment';
 export * from './schemas/notification';
+export * from './schemas/admin';

@@ -16,6 +16,7 @@ import {
   comments,
   consents,
   deletedAccounts,
+  legalHolds,
   files,
   groupMembers,
   groups,
@@ -302,8 +303,9 @@ export function createAccountService(
       const purgeAfter = days(RETENTION_DAYS);
       const now = new Date();
       await db.transaction(async (tx) => {
+        const deletedAccountId = newId();
         await tx.insert(deletedAccounts).values({
-          id: newId(),
+          id: deletedAccountId,
           formerUserId: user.id,
           encryptedData: crypto.encrypt(
             JSON.stringify({
@@ -337,6 +339,56 @@ export function createAccountService(
           .update(files)
           .set({ deletedAt: now, purgeAfter })
           .where(and(eq(files.ownerId, user.id), isNull(files.deletedAt)));
+        // Under a legal hold? Their ID is about to be cleared from what they wrote, so hold each
+        // item (and the retention record) directly, under the same legal request.
+        const holds = await tx
+          .select()
+          .from(legalHolds)
+          .where(
+            and(
+              eq(legalHolds.targetType, 'user'),
+              eq(legalHolds.targetId, user.id),
+              isNull(legalHolds.releasedAt),
+            ),
+          );
+        for (const h of holds) {
+          const own = async <T extends { id: string }>(rows: Promise<T[]>) =>
+            (await rows).map((r) => r.id);
+          const items: Array<{
+            targetType: 'task' | 'comment' | 'file' | 'deleted_account';
+            ids: string[];
+          }> = [
+            { targetType: 'deleted_account', ids: [deletedAccountId] },
+            {
+              targetType: 'task',
+              ids: await own(
+                tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.createdBy, user.id)),
+              ),
+            },
+            {
+              targetType: 'comment',
+              ids: await own(
+                tx.select({ id: comments.id }).from(comments).where(eq(comments.authorId, user.id)),
+              ),
+            },
+            {
+              targetType: 'file',
+              ids: await own(
+                tx.select({ id: files.id }).from(files).where(eq(files.ownerId, user.id)),
+              ),
+            },
+          ];
+          const rows = items.flatMap((it) =>
+            it.ids.map((targetId) => ({
+              id: newId(),
+              legalRequestId: h.legalRequestId,
+              targetType: it.targetType,
+              targetId,
+              createdBy: h.createdBy,
+            })),
+          );
+          if (rows.length) await tx.insert(legalHolds).values(rows);
+        }
         // Sessions, accounts and consents cascade. Audit rows keep the event, actor becomes null.
         await tx.delete(users).where(eq(users.id, user.id));
       });

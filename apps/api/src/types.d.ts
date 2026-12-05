@@ -1,4 +1,5 @@
 import 'fastify';
+import type { StaffRole } from '@todo/shared';
 import type { users } from './db/schema';
 
 declare module 'fastify' {
@@ -7,5 +8,7 @@ declare module 'fastify' {
     user: typeof users.$inferSelect | null;
     authSession: { id: string; createdAt: Date } | null;
     clientIp: string;
+    /** Set by the admin guard on /api/v1/admin routes. */
+    staffRole: StaffRole | null;
   }
 }

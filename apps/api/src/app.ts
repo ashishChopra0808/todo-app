@@ -19,7 +19,17 @@ import { phoneAuthRoutes } from './routes/auth-phone';
 import { localFileRoutes } from './routes/files';
 import { healthRoutes } from './routes/health';
 import { meRoutes } from './routes/me';
-import { adminRoutes, commentRoutes } from './routes/comments';
+import { commentRoutes } from './routes/comments';
+import { adminRoutes } from './routes/admin';
+import { grievanceRoutes } from './routes/grievances';
+import { createAccessVerifier } from './lib/cf-access';
+import { createAdminGuard, type AdminGuard } from './plugins/admin-guard';
+import { createAdminUserService, type AdminUserService } from './services/admin-users';
+import { createAuditViewer, type AuditViewer } from './services/audit-viewer';
+import { createCaseService, type CaseService } from './services/cases';
+import { createLegalService, type LegalService } from './services/legal';
+import { createStaffAlerts, type StaffAlerts } from './services/staff-alerts';
+import { createStaffService, type StaffService } from './services/staff';
 import { createViewerLoader, type ViewerOf } from './routes/context';
 import { groupRoutes } from './routes/groups';
 import { phase3Routes } from './routes/phase3';
@@ -60,6 +70,13 @@ export interface AppDeps {
   simple: SimpleService;
   direct: DirectService;
   accounts: AccountService;
+  staff: StaffService;
+  alerts: StaffAlerts;
+  adminUsers: AdminUserService;
+  cases: CaseService;
+  legal: LegalService;
+  auditViewer: AuditViewer;
+  adminGuard: AdminGuard;
   viewerOf: ViewerOf;
   requireUser: RequireUser;
   cookieName: string;
@@ -125,7 +142,40 @@ export async function buildApp(
   });
   const comments = createCommentService(db, tasks, avatarUrl, limits, { files, notify, direct });
   const simple = createSimpleService(db, files, direct);
-  const reports = createReportService({ db, config, audit, limits, tasks, comments });
+  const staff = createStaffService({ db, redis, config, crypto, audit });
+  const alerts = createStaffAlerts({ staff, notifications, config, log: app.log });
+  const reports = createReportService({
+    db,
+    config,
+    audit,
+    limits,
+    tasks,
+    comments,
+    files,
+    alerts,
+  });
+  const cases = createCaseService({
+    db,
+    redis,
+    config,
+    crypto,
+    audit,
+    email,
+    limits,
+    otpLimiter,
+    staff,
+    alerts,
+    reports,
+    tasks,
+    comments,
+  });
+  const requireUser = createAuthGuard(auth, db);
+  const verifyAccess = config.ADMIN_REQUIRE_ACCESS
+    ? createAccessVerifier({
+        teamDomain: config.CF_ACCESS_TEAM_DOMAIN!,
+        aud: config.CF_ACCESS_AUD!,
+      })
+    : null;
 
   const deps: AppDeps = {
     config,
@@ -147,13 +197,21 @@ export async function buildApp(
     direct,
     viewerOf: createViewerLoader(db),
     accounts: createAccountService(db, storage, crypto, groups),
-    requireUser: createAuthGuard(auth, db),
+    staff,
+    alerts,
+    adminUsers: createAdminUserService({ db, redis, auth, audit, staff }),
+    cases,
+    legal: createLegalService({ db, crypto, audit, files }),
+    auditViewer: createAuditViewer(db),
+    adminGuard: createAdminGuard({ requireUser, staff, verifyAccess }),
+    requireUser,
     cookieName: authCtx.authCookies.sessionToken.name,
   };
 
   app.decorateRequest('user', null);
   app.decorateRequest('authSession', null);
   app.decorateRequest('clientIp', '');
+  app.decorateRequest('staffRole', null);
 
   app.addHook('onRequest', async (req, reply) => {
     req.clientIp = clientIp(req, config.PROXY_SHARED_SECRET);
@@ -267,6 +325,7 @@ export async function buildApp(
   groupRoutes(app, deps);
   commentRoutes(app, deps);
   adminRoutes(app, deps);
+  grievanceRoutes(app, deps);
   phase3Routes(app, deps);
   localFileRoutes(app, deps);
 

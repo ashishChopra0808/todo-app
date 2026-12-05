@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { comments, reports, sessions, tasks } from '../src/db/schema';
 import { runMaintenance } from '../src/jobs/maintenance';
 import {
+  adminSession,
   createGroup,
   joinByLink,
   meId,
@@ -113,7 +114,9 @@ describe('comments', () => {
 
 describe('reports and owner review', () => {
   async function owner() {
-    return signUpWithEmail(ctx, OWNER, 'App Owner');
+    const o = await signUpWithEmail(ctx, OWNER, 'App Owner');
+    await adminSession(ctx, o);
+    return o;
   }
 
   it('the review page is invisible to everyone but owners', async () => {
@@ -121,7 +124,10 @@ describe('reports and owner review', () => {
     expect((await asha.get('/api/v1/admin/reports')).statusCode).toBe(404);
     expect((await asha.get('/api/v1/admin/me')).statusCode).toBe(404);
     const o = await owner();
-    expect((await o.get('/api/v1/admin/me')).json()).toEqual({ owner: true });
+    expect((await o.get('/api/v1/admin/me')).json()).toMatchObject({
+      role: 'owner',
+      twoFactorEnabled: true,
+    });
   });
 
   it('report a comment → owner removes it → hidden as "removed", kept as evidence', async () => {

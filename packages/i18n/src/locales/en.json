@@ -904,5 +904,15 @@
     "open": "Open chat with {{name}}",
     "private": "Only you and {{name}} can see these tasks.",
     "opening": "Opening…"
+  },
+  "grievanceEmail": {
+    "codeSubject": "Your ToDo confirmation code: {{code}}",
+    "codeText": "Your code is {{code}}. Enter it on the complaint form to confirm this is your email. It expires in {{minutes}} minutes.\n\nIf you didn't ask for this, you can ignore this email.",
+    "ackSubject": "We received your request ({{ref}})",
+    "ackText": "Thank you for writing to us. We received your complaint or request and gave it the reference {{ref}}.\n\nWe will reply by {{date}}. Please quote {{ref}} if you write to us about it.",
+    "ackTextUser": "Thank you for writing to us. We received your complaint or request and gave it the reference {{ref}}.\n\nWe will reply by {{date}}. You can follow it in the app under Settings → Your requests: {{url}}",
+    "replySubject": "Update on your request ({{ref}})",
+    "replyFooter": "Reference: {{ref}}. To reply, write to us and quote this reference.",
+    "replyFooterUser": "Reference: {{ref}}. To reply or see the whole conversation, open Your requests in the app: {{url}}"
   }
 }

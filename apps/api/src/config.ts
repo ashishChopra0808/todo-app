@@ -77,6 +77,16 @@ const schema = z
           .map((e) => e.trim().toLowerCase())
           .filter(Boolean),
       ),
+    /**
+     * Admin panel behind Cloudflare Access: every /api/v1/admin request must carry a valid
+     * Access token (Cf-Access-Jwt-Assertion) for the same email as the signed-in staff member.
+     * Required in production; off in dev and on staging until the domain exists.
+     */
+    ADMIN_REQUIRE_ACCESS: bool.default(false),
+    /** e.g. myteam.cloudflareaccess.com */
+    CF_ACCESS_TEAM_DOMAIN: z.string().optional(),
+    /** The Access application's audience tag (AUD). */
+    CF_ACCESS_AUD: z.string().optional(),
     TERMS_VERSION: z.string().default('2026-11-draft'),
     PRIVACY_VERSION: z.string().default('2026-11-draft'),
     RUN_WORKER_IN_PROCESS: bool.default(true),
@@ -84,6 +94,15 @@ const schema = z
     RATE_LIMITS_ENABLED: bool.default(true),
   })
   .superRefine((env, ctx) => {
+    if (env.ADMIN_REQUIRE_ACCESS) {
+      for (const key of ['CF_ACCESS_TEAM_DOMAIN', 'CF_ACCESS_AUD'] as const)
+        if (!env[key])
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'required when ADMIN_REQUIRE_ACCESS is on',
+          });
+    }
     const deployed = env.APP_ENV === 'staging' || env.APP_ENV === 'production';
     if (!deployed) return;
     const need = (key: keyof typeof env, why: string) => {
@@ -130,6 +149,12 @@ const schema = z
         message: 'use msg91 or forward-email when deployed',
       });
     }
+    if (env.APP_ENV === 'production' && !env.ADMIN_REQUIRE_ACCESS)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ADMIN_REQUIRE_ACCESS'],
+        message: 'must be on in production (admin panel behind Cloudflare Access)',
+      });
     if (!env.APP_ORIGIN.startsWith('https://'))
       ctx.addIssue({
         code: 'custom',

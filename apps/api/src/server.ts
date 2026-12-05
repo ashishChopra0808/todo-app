@@ -9,6 +9,7 @@ initSentry(config);
 const { app, deps, close } = await buildApp(config);
 const scheduler = config.RUN_WORKER_IN_PROCESS
   ? await startScheduler({
+      config,
       redis: deps.redis,
       db: deps.db,
       storage: deps.storage,

@@ -65,9 +65,3 @@ export const suspendSchema = z
       .pipe(z.string().min(1, { error: 'required' }).max(500, { error: 'too_long' })),
   })
   .strict();
-
-export const adminReportListQuerySchema = z.object({
-  status: z.enum(['open', 'actioned', 'dismissed']).default('open'),
-  cursor: z.string().max(200).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
-});

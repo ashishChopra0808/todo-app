@@ -32,7 +32,37 @@ export type AuditAction =
   | 'invite_create'
   | 'invite_revoke'
   | 'report_create'
-  | 'report_dismiss';
+  | 'report_dismiss'
+  // Admin panel
+  | 'two_factor_enable'
+  | 'backup_codes_regenerate'
+  | 'admin_session_start'
+  | 'admin_session_end'
+  | 'admin_code_failed'
+  | 'admin_backup_code_used'
+  | 'staff_role_grant'
+  | 'staff_role_revoke'
+  | 'report_view'
+  | 'content_restore'
+  | 'pii_reveal'
+  | 'user_unlock'
+  | 'user_sessions_revoke'
+  | 'verification_resend'
+  | 'case_create'
+  | 'case_view'
+  | 'case_update'
+  | 'case_note'
+  | 'case_reply'
+  | 'case_link'
+  | 'grievance_create'
+  | 'grievance_message'
+  | 'legal_request_create'
+  | 'legal_request_update'
+  | 'legal_reveal'
+  | 'legal_export'
+  | 'legal_hold_set'
+  | 'legal_hold_release'
+  | 'audit_export';
 
 export interface AuditContext {
   ip?: string | null;

@@ -1,10 +1,12 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, beforeEach } from 'vitest';
 import { buildApp, type AppDeps } from '../src/app';
 import type { Config } from '../src/config';
+import { staffTwoFactor } from '../src/db/schema';
+import { totpCode, totpStep } from '../src/lib/totp';
 import { ORIGIN, testConfig } from './env';
 
 export interface TestCtx {
@@ -26,7 +28,7 @@ export function useApp(overrides: Record<string, string> = {}): TestCtx {
   });
   beforeEach(async () => {
     await ctx.deps.db.execute(
-      sql`TRUNCATE users, sessions, accounts, verifications, consents, deleted_accounts, audit_logs, files, tasks, task_activity, groups, group_members, group_invites, comments, reports, notifications, notification_preferences, push_subscriptions CASCADE`,
+      sql`TRUNCATE users, sessions, accounts, verifications, consents, deleted_accounts, audit_logs, files, tasks, task_activity, groups, group_members, group_invites, comments, reports, notifications, notification_preferences, push_subscriptions, staff_roles, staff_two_factor, grievance_cases, grievance_case_links, grievance_case_events, legal_holds, legal_requests CASCADE`,
     );
     await ctx.deps.redis.flushdb();
   });
@@ -211,4 +213,36 @@ export async function latestMessage(ctx: TestCtx, to: string) {
     if (msg.to === to) return msg;
   }
   throw new Error(`no message for ${to}`);
+}
+
+/**
+ * Makes `c` a working staff member: sets up 2FA with the authenticator secret and starts an
+ * admin session. Returns a `code()` that always gives a fresh valid code (tests can't wait 30 s
+ * between codes, so it rewinds the "last used" step first).
+ */
+export async function adminSession(ctx: TestCtx, c: Client) {
+  const setup = await c.post('/api/v1/admin/2fa/setup');
+  if (setup.statusCode !== 200)
+    throw new Error(`2fa setup failed: ${setup.statusCode} ${setup.body}`);
+  const { secret } = setup.json() as { secret: string };
+  const userId = await meId(c);
+  const code = async () => {
+    await ctx.deps.db
+      .update(staffTwoFactor)
+      .set({ lastStep: 0 })
+      .where(eq(staffTwoFactor.userId, userId));
+    return totpCode(secret, totpStep());
+  };
+  const confirm = await c.post('/api/v1/admin/2fa/confirm', { code: await code() });
+  if (confirm.statusCode !== 200)
+    throw new Error(`2fa confirm failed: ${confirm.statusCode} ${confirm.body}`);
+  return { secret, code, userId, backupCodes: confirm.json().backupCodes as string[] };
+}
+
+/** Owner (OWNER_EMAILS) with an admin session and a fresh step-up. */
+export async function ownerWithSession(ctx: TestCtx, email = 'owner@example.com', c = client(ctx)) {
+  await signUpWithEmail(ctx, email, 'App Owner', c);
+  const s = await adminSession(ctx, c);
+  await c.post('/api/v1/admin/step-up', { code: await s.code() });
+  return { c, ...s };
 }

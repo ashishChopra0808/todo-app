@@ -1,12 +1,14 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
+  DEADLINES,
   RETENTION_DAYS,
+  URGENT_REPORT_REASONS,
   canReport,
-  isPlaceholderEmail,
   type AdminReportDetailDto,
   type AdminReportDto,
   type ReportAction,
+  type ReportReason,
   type adminReportListQuerySchema,
   type reportCreateSchema,
   type reportResolveSchema,
@@ -29,6 +31,8 @@ import { newId } from '../lib/ids';
 import type { Audit, AuditContext } from './audit';
 import type { CommentService } from './comments';
 import type { DailyLimits } from './daily-limits';
+import type { FileService } from './files';
+import type { StaffAlerts } from './staff-alerts';
 import type { Viewer } from './membership';
 import type { TaskService } from './tasks';
 
@@ -44,17 +48,39 @@ interface Deps {
   limits: DailyLimits;
   tasks: TaskService;
   comments: CommentService;
+  files: FileService;
+  alerts: StaffAlerts;
+}
+
+const HOUR = 3600 * 1000;
+export const isUrgentReason = (reason: ReportReason) =>
+  (URGENT_REPORT_REASONS as readonly string[]).includes(reason);
+/** Urgent reports: 24 hours to act. Others: the 15-day grievance timeline. */
+export function reportDeadline(reason: ReportReason, from = new Date()) {
+  const urgent = isUrgentReason(reason);
+  return {
+    priority: urgent ? ('urgent' as const) : ('normal' as const),
+    dueAt: new Date(
+      from.getTime() +
+        (urgent ? DEADLINES.urgentHours * HOUR : DEADLINES.complaintDays * 24 * HOUR),
+    ),
+  };
+}
+
+export async function reportCounters(db: Db, now = new Date()) {
+  const [row] = await db
+    .select({
+      open: sql<number>`count(*)::int`,
+      urgent: sql<number>`count(*) FILTER (WHERE ${reports.priority} = 'urgent')::int`,
+      overdue: sql<number>`count(*) FILTER (WHERE ${reports.dueAt} < ${now.toISOString()}::timestamptz)::int`,
+    })
+    .from(reports)
+    .where(eq(reports.status, 'open'));
+  return row ?? { open: 0, urgent: 0, overdue: 0 };
 }
 
 export function createReportService(d: Deps) {
   const { db } = d;
-
-  /** Owners are listed by email in OWNER_EMAILS and must have verified that email. */
-  function isOwner(user: UserRow | null | undefined): boolean {
-    if (!user || !user.emailVerified || user.emailIsPlaceholder || isPlaceholderEmail(user.email))
-      return false;
-    return d.config.OWNER_EMAILS.includes(user.email.toLowerCase());
-  }
 
   /** Checks the reporter can see the item, and captures who owns it and what it said. */
   async function resolveTarget(viewer: Viewer, input: z.output<typeof reportCreateSchema>) {
@@ -129,6 +155,9 @@ export function createReportService(d: Deps) {
       createdAt: r.createdAt.toISOString(),
       resolvedAt: r.resolvedAt?.toISOString() ?? null,
       sameTargetOpen: n,
+      priority: r.priority,
+      dueAt: r.dueAt?.toISOString() ?? null,
+      caseId: r.caseId,
     };
   }
 
@@ -156,9 +185,12 @@ export function createReportService(d: Deps) {
   }
 
   return {
-    isOwner,
-
-    async create(viewer: Viewer, input: z.output<typeof reportCreateSchema>, meta: AuditContext) {
+    async create(
+      viewer: Viewer,
+      input: z.output<typeof reportCreateSchema>,
+      meta: AuditContext,
+      opts: { caseId?: string } = {},
+    ) {
       const target = await resolveTarget(viewer, input);
       if (!canReport(viewer, { type: input.targetType, ownerId: target.ownerId }))
         throw new AppError('forbidden', "You can't report your own content");
@@ -171,11 +203,18 @@ export function createReportService(d: Deps) {
           eq(reports.status, 'open'),
         ),
       });
-      if (existing) return { id: existing.id, created: false };
+      if (existing) {
+        if (opts.caseId && !existing.caseId)
+          await db.update(reports).set({ caseId: opts.caseId }).where(eq(reports.id, existing.id));
+        return { id: existing.id, created: false };
+      }
       await d.limits.consume('reports', viewer.id);
       const id = newId();
+      const deadline = reportDeadline(input.reason);
       await db.insert(reports).values({
         id,
+        ...deadline,
+        caseId: opts.caseId ?? null,
         reporterId: viewer.id,
         targetType: input.targetType,
         targetId: input.targetId,
@@ -192,6 +231,7 @@ export function createReportService(d: Deps) {
         metadata: { target: input.targetType, reason: input.reason },
         ...meta,
       });
+      if (deadline.priority === 'urgent') await d.alerts.urgentReport(id, input.reason);
       return { id, created: true };
     },
 
@@ -202,9 +242,22 @@ export function createReportService(d: Deps) {
         .select({ r: reports, reporterName: reporter.name })
         .from(reports)
         .leftJoin(reporter, eq(reporter.id, reports.reporterId))
-        .where(eq(reports.status, q.status))
+        .where(
+          and(
+            eq(reports.status, q.status),
+            q.priority ? eq(reports.priority, q.priority) : undefined,
+            q.reason ? eq(reports.reason, q.reason) : undefined,
+            q.target ? eq(reports.targetType, q.target) : undefined,
+            q.overdue ? and(isNotNull(reports.dueAt), lt(reports.dueAt, new Date())) : undefined,
+          ),
+        )
         .orderBy(
-          q.status === 'open' ? asc(reports.createdAt) : desc(reports.resolvedAt),
+          ...(q.status === 'open'
+            ? [
+                sql`CASE WHEN ${reports.priority} = 'urgent' THEN 0 ELSE 1 END`,
+                asc(reports.createdAt),
+              ]
+            : [desc(reports.resolvedAt)]),
           desc(reports.id),
         )
         .limit(q.limit + 1)
@@ -218,7 +271,10 @@ export function createReportService(d: Deps) {
       };
     },
 
-    async detail(id: string): Promise<AdminReportDetailDto> {
+    async detail(
+      id: string,
+      viewedBy?: { userId: string; meta: AuditContext },
+    ): Promise<AdminReportDetailDto> {
       const reporter = alias(users, 'reporter');
       const [row] = await db
         .select({ r: reports, reporterName: reporter.name })
@@ -237,6 +293,8 @@ export function createReportService(d: Deps) {
         : undefined;
 
       let current: Record<string, unknown> | null = null;
+      let audio: AdminReportDetailDto['audio'] = null;
+      let restorable = false;
       const context: AdminReportDetailDto['context'] = [];
       const author = alias(users, 'author');
       const commentsAround = async (taskId: string, around?: Date) => {
@@ -272,6 +330,8 @@ export function createReportService(d: Deps) {
             deleted: !!t.deletedAt,
             removed: !!t.removedAt,
           };
+          restorable = !!t.removedAt;
+          audio = await d.files.audioDto(t.audioFileId);
           await commentsAround(t.id);
         }
       } else if (r.targetType === 'comment') {
@@ -283,18 +343,22 @@ export function createReportService(d: Deps) {
             deleted: !!c.deletedAt,
             removed: !!c.removedAt,
           };
+          restorable = !!c.removedAt;
+          audio = await d.files.audioDto(c.audioFileId);
           const t = await db.query.tasks.findFirst({ where: eq(tasks.id, c.taskId) });
           if (t) context.push({ label: 'Task', text: t.title, at: t.createdAt.toISOString() });
           await commentsAround(c.taskId, c.createdAt);
         }
       } else if (r.targetType === 'group') {
-        if (group)
+        if (group) {
           current = {
             name: group.name,
             icon: group.icon,
             deleted: !!group.deletedAt,
             removed: !!group.removedAt,
           };
+          restorable = !!group.removedAt;
+        }
       } else if (owner) {
         current = { name: owner.name };
         // Their recent comments in the group where they were reported.
@@ -318,8 +382,44 @@ export function createReportService(d: Deps) {
           });
       }
 
+      // Repeat offenders: other reports about the same person (or the same group).
+      const earlierRows =
+        r.ownerId || r.targetType === 'group'
+          ? await db
+              .select({
+                id: reports.id,
+                targetType: reports.targetType,
+                reason: reports.reason,
+                status: reports.status,
+                createdAt: reports.createdAt,
+              })
+              .from(reports)
+              .where(
+                and(
+                  ne(reports.id, r.id),
+                  r.ownerId
+                    ? eq(reports.ownerId, r.ownerId)
+                    : and(eq(reports.targetType, 'group'), eq(reports.targetId, r.targetId)),
+                  or(ne(reports.targetType, r.targetType), ne(reports.targetId, r.targetId)),
+                ),
+              )
+              .orderBy(desc(reports.createdAt))
+              .limit(20)
+          : [];
+
+      if (viewedBy)
+        await d.audit('report_view', {
+          actorUserId: viewedBy.userId,
+          targetType: 'report',
+          targetId: r.id,
+          ...viewedBy.meta,
+        });
+
       return {
         ...base,
+        audio,
+        restorable,
+        earlier: earlierRows.map((e) => ({ ...e, createdAt: e.createdAt.toISOString() })),
         snapshot: r.snapshot,
         current,
         owner: owner ? { id: owner.id, name: owner.name, suspended: !!owner.suspendedAt } : null,
@@ -412,6 +512,53 @@ export function createReportService(d: Deps) {
     },
 
     suspend,
+
+    counters: (now = new Date()) => reportCounters(db, now),
+
+    /** Puts back content a moderator removed by mistake. Deleted-by-owner content stays deleted. */
+    async restore(
+      staff: UserRow,
+      type: 'task' | 'comment' | 'group',
+      id: string,
+      meta: AuditContext,
+    ) {
+      const now = new Date();
+      const table = type === 'task' ? tasks : type === 'comment' ? comments : groups;
+      const row = (await db
+        .select({ removedAt: table.removedAt, deletedAt: table.deletedAt })
+        .from(table)
+        .where(eq(table.id, id))
+        .limit(1)) as Array<{ removedAt: Date | null; deletedAt: Date | null }>;
+      const found = row[0];
+      if (!found) throw notFound();
+      if (!found.removedAt) throw new AppError('conflict', 'This was not removed by a moderator');
+      await db.transaction(async (tx) => {
+        await tx
+          .update(table)
+          .set({
+            removedAt: null,
+            removedBy: null,
+            restoredAt: now,
+            restoredBy: staff.id,
+            // Still deleted by its owner? Then it keeps its purge date.
+            ...(found.deletedAt ? {} : { purgeAfter: null }),
+          })
+          .where(eq(table.id, id));
+        if (type === 'task')
+          await tx.insert(taskActivity).values({
+            id: newId(),
+            taskId: id,
+            actorId: null,
+            type: 'restored',
+          });
+      });
+      await d.audit('content_restore', {
+        actorUserId: staff.id,
+        targetType: type,
+        targetId: id,
+        ...meta,
+      });
+    },
 
     async unsuspend(owner: UserRow, userId: string, meta: AuditContext) {
       const rows = await db
