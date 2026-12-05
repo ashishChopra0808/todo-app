@@ -16,6 +16,7 @@ import {
 
 import {
   ACTIVITY_TYPES,
+  GROUP_KINDS,
   GROUP_ROLES,
   INVITE_CHANNELS,
   NOTIFICATION_CHANNELS,
@@ -49,6 +50,7 @@ export const fileStatusEnum = pgEnum('file_status', ['pending', 'ready', 'failed
 export const consentKindEnum = pgEnum('consent_kind', ['terms', 'privacy']);
 export const activityTypeEnum = pgEnum('activity_type', ACTIVITY_TYPES);
 export const groupRoleEnum = pgEnum('group_role', GROUP_ROLES);
+export const groupKindEnum = pgEnum('group_kind', GROUP_KINDS);
 export const inviteChannelEnum = pgEnum('invite_channel', INVITE_CHANNELS);
 export const reportTargetEnum = pgEnum('report_target', REPORT_TARGETS);
 export const reportReasonEnum = pgEnum('report_reason', REPORT_REASONS);
@@ -296,6 +298,9 @@ export const groups = pgTable(
     /** A single emoji, or null for the default icon. */
     icon: varchar('icon', { length: 16 }),
     membersCanInvite: boolean('members_can_invite').notNull().default(false),
+    kind: groupKindEnum('kind').notNull().default('group'),
+    /** Direct spaces only: the two user ids, sorted and joined with ':'. One space per pair. */
+    directKey: varchar('direct_key', { length: 80 }),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     deletedAt: ts('deleted_at'),
     deletedBy: uuid('deleted_by').references(() => users.id, { onDelete: 'set null' }),
@@ -305,7 +310,10 @@ export const groups = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index('groups_purge_idx').on(t.purgeAfter)],
+  (t) => [
+    index('groups_purge_idx').on(t.purgeAfter),
+    uniqueIndex('groups_direct_key_idx').on(t.directKey),
+  ],
 );
 
 export const groupMembers = pgTable(

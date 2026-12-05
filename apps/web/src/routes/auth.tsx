@@ -63,11 +63,25 @@ const legalLinks = {
   privacy: <Link to="/legal/$page" params={{ page: 'privacy' }} />,
 };
 
-function ChannelSwitch({ value, onChange }: { value: Channel; onChange: (c: Channel) => void }) {
+function ChannelSwitch({
+  value,
+  onChange,
+  purpose,
+}: {
+  value: Channel;
+  onChange: (c: Channel) => void;
+  /** Read out by screen readers as the switch's name. */
+  purpose: 'signIn' | 'signUp' | 'reset';
+}) {
   const { t } = useTranslation();
+  const legend = {
+    signIn: t('auth.method.label'),
+    signUp: t('auth.method.labelSignUp'),
+    reset: t('auth.method.labelReset'),
+  }[purpose];
   return (
     <Segmented
-      legend={t('auth.method.label')}
+      legend={legend}
       legendHidden
       name="channel"
       value={value}
@@ -259,6 +273,7 @@ export function SignInPage() {
       )}
       <form className="form" onSubmit={submit} noValidate>
         <ChannelSwitch
+          purpose="signIn"
           value={channel}
           onChange={(c) => {
             setChannel(c);
@@ -374,6 +389,7 @@ export function SignUpPage() {
     >
       <form className="form" onSubmit={submit} noValidate>
         <ChannelSwitch
+          purpose="signUp"
           value={channel}
           onChange={(c) => {
             setChannel(c);
@@ -627,6 +643,7 @@ export function ForgotPage() {
     >
       <form className="form" onSubmit={submit} noValidate>
         <ChannelSwitch
+          purpose="reset"
           value={channel}
           onChange={(c) => {
             setChannel(c);

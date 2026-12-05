@@ -1,12 +1,17 @@
 name: Daily database backup
 
-# Every day at 02:30 IST: a compressed pg_dump of the database, uploaded to Cloudflare R2.
+# Every day at 02:30 IST: a compressed pg_dump of the database, uploaded to Cloudflare R2,
+# then a copy of new recordings and photos (scripts/backup-files.sh).
 # Does nothing until these repository secrets exist (Settings → Secrets and variables → Actions):
 #   BACKUP_DATABASE_URL   Postgres connection string (Railway → Postgres → Connect → Public URL)
 #   BACKUP_S3_ENDPOINT    https://<account-id>.r2.cloudflarestorage.com
 #   BACKUP_S3_BUCKET      a separate, private bucket, e.g. todo-backups
 #   BACKUP_S3_ACCESS_KEY_ID / BACKUP_S3_SECRET_ACCESS_KEY   an R2 token for that bucket only
-# Keep 30 days with an R2 lifecycle rule on the bucket. Restore steps: docs/launch-checklist.md.
+# Recordings and photos, too (skipped until FILES_S3_BUCKET is set):
+#   FILES_S3_BUCKET       the app's own bucket (Railway api → S3_BUCKET)
+#   FILES_S3_ACCESS_KEY_ID / FILES_S3_SECRET_ACCESS_KEY   an R2 token with Object Read on that bucket only
+# R2 lifecycle rules on the backup bucket: delete after 30 days for the prefixes daily/ and
+# files-deleted/ only (never files/). Restore steps: docs/launch-checklist.md.
 on:
   schedule:
     - cron: '0 21 * * *'
@@ -26,7 +31,11 @@ jobs:
       AWS_DEFAULT_REGION: auto
       ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
       BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+      FILES_BUCKET: ${{ secrets.FILES_S3_BUCKET }}
+      FILES_ACCESS_KEY_ID: ${{ secrets.FILES_S3_ACCESS_KEY_ID }}
+      FILES_SECRET_ACCESS_KEY: ${{ secrets.FILES_S3_SECRET_ACCESS_KEY }}
     steps:
+      - uses: actions/checkout@v4
       - name: Skip until configured
         id: check
         run: |
@@ -50,3 +59,6 @@ jobs:
           test -s "$FILE"
           aws s3 cp "$FILE" "s3://$BUCKET/daily/$FILE" --endpoint-url "$ENDPOINT" --only-show-errors
           echo "Uploaded $FILE ($(du -h "$FILE" | cut -f1))"
+      - name: Recordings and photos
+        if: steps.check.outputs.skip != 'true' && env.FILES_BUCKET != ''
+        run: bash scripts/backup-files.sh

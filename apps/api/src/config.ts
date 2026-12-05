@@ -52,6 +52,9 @@ const schema = z
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
 
     SENTRY_DSN: z.string().optional(),
+    /** The deployed commit, shown by /health/ready. Railway sets RAILWAY_GIT_COMMIT_SHA itself. */
+    APP_VERSION: z.string().optional(),
+    RAILWAY_GIT_COMMIT_SHA: z.string().optional(),
     /** Web push (VAPID) keys: `npx web-push generate-vapid-keys`. Without them push is off. */
     VAPID_PUBLIC_KEY: z.string().optional(),
     VAPID_PRIVATE_KEY: z.string().optional(),

@@ -17,6 +17,7 @@ import type {
   CommentDto,
   CommentListResponse,
   GroupCreateInput,
+  ContactDto,
   GroupDto,
   GroupMemberDto,
   GroupRole,
@@ -37,6 +38,7 @@ import type {
   NotificationListResponse,
   NotificationPreferencesDto,
   NotificationPreferenceDto,
+  SimpleChatRef,
   SimpleConversationDto,
   SimpleHomeDto,
 } from '@todo/shared';
@@ -62,7 +64,9 @@ export const keys = {
   unread: ['notifications', 'unread'] as const,
   notificationPrefs: ['notifications', 'prefs'] as const,
   simpleHome: ['simple', 'home'] as const,
-  simplePerson: (id: string) => ['simple', 'person', id] as const,
+  simpleChat: (chat: { kind: 'person' | 'group'; id: string }) =>
+    ['simple', chat.kind, chat.id] as const,
+  people: ['people'] as const,
 };
 
 export const meQuery = {
@@ -187,7 +191,7 @@ function optimisticTask(qc: QueryClient, v: CreateTaskVars): TaskDto {
     status: v.status ?? 'todo',
     source: v.audioFileId ? 'voice' : 'text',
     groupId: v.groupId ?? null,
-    group: group ? { id: group.id, name: group.name, icon: group.icon } : null,
+    group: group ? { id: group.id, name: group.name, icon: group.icon, kind: group.kind } : null,
     createdBy: me ? { id: me.id, name: me.name } : null,
     assignee:
       assigneeId === me?.id && me
@@ -745,6 +749,17 @@ export function useSetNotificationPref() {
   };
 }
 
+/* ---------- People (private spaces with one person) ---------- */
+
+/** Everyone you share a group with, and your private space with each. */
+export function usePeople() {
+  return useQuery({ queryKey: keys.people, queryFn: () => get<ContactDto[]>('/api/v1/people') });
+}
+
+/** Your private space with someone (created on first use): its id is a group id. */
+export const openDirect = (personId: string) =>
+  post<{ groupId: string }>(`/api/v1/people/${personId}/direct`).then((r) => r.groupId);
+
 /* ---------- Simple mode ---------- */
 
 export function useSimpleHome() {
@@ -755,17 +770,20 @@ export function useSimpleHome() {
   });
 }
 
-export function useSimplePerson(id: string) {
+const chatPath = (chat: SimpleChatRef) =>
+  `/api/v1/simple/${chat.kind === 'person' ? 'people' : 'groups'}/${chat.id}`;
+
+export function useSimpleChat(chat: SimpleChatRef) {
   return useQuery({
-    queryKey: keys.simplePerson(id),
-    queryFn: () => get<SimpleConversationDto>(`/api/v1/simple/people/${id}`),
+    queryKey: keys.simpleChat(chat),
+    queryFn: () => get<SimpleConversationDto>(chatPath(chat)),
   });
 }
 
 export function useMarkHeard() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (personId: string) => post<void>(`/api/v1/simple/people/${personId}/heard`),
+    mutationFn: (chat: SimpleChatRef) => post<void>(`${chatPath(chat)}/heard`),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.simpleHome });
       void qc.invalidateQueries({ queryKey: keys.unread });
@@ -773,33 +791,39 @@ export function useMarkHeard() {
   });
 }
 
-/** Simple mode "Speak to <name>": a voice task given to them in a group you share. */
+/**
+ * Simple mode "Speak to …". To a person: a voice task given to them in your private space with
+ * them (made on the first message). To a group: a voice task in the group, for everyone.
+ */
 export function useSendVoiceMessage() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({
       rec,
-      to,
+      chat,
       groupId,
       title,
     }: {
       rec: Recording;
-      to: string;
-      groupId: string;
+      chat: SimpleChatRef;
+      /** The person's private space, if it exists yet. */
+      groupId?: string | null;
       title: string;
     }) => {
       const file = await uploadAudio(rec, 'task_audio');
+      const target = chat.kind === 'group' ? chat.id : (groupId ?? (await openDirect(chat.id)));
       return post<TaskDto>('/api/v1/tasks', {
         id: crypto.randomUUID(),
         title,
-        groupId,
-        assigneeId: to,
+        groupId: target,
+        assigneeId: chat.kind === 'person' ? chat.id : undefined,
         audioFileId: file.id,
       });
     },
     onSuccess: (_t, v) => {
-      void qc.invalidateQueries({ queryKey: keys.simplePerson(v.to) });
+      void qc.invalidateQueries({ queryKey: keys.simpleChat(v.chat) });
       void qc.invalidateQueries({ queryKey: keys.simpleHome });
+      void qc.invalidateQueries({ queryKey: keys.people });
       void qc.invalidateQueries({ queryKey: keys.tasks });
     },
   });
@@ -808,7 +832,14 @@ export function useSendVoiceMessage() {
 export function useSendVoiceReply() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ rec, taskId }: { rec: Recording; taskId: string; personId: string }) => {
+    mutationFn: async ({
+      rec,
+      taskId,
+    }: {
+      rec: Recording;
+      taskId: string;
+      chat: SimpleChatRef;
+    }) => {
       const file = await uploadAudio(rec, 'comment_audio');
       return post<CommentDto>(`/api/v1/tasks/${taskId}/comments`, {
         id: crypto.randomUUID(),
@@ -816,7 +847,7 @@ export function useSendVoiceReply() {
       });
     },
     onSuccess: (_c, v) => {
-      void qc.invalidateQueries({ queryKey: keys.simplePerson(v.personId) });
+      void qc.invalidateQueries({ queryKey: keys.simpleChat(v.chat) });
       void qc.invalidateQueries({ queryKey: keys.simpleHome });
     },
   });

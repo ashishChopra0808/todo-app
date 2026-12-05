@@ -79,6 +79,13 @@ const queryClient: QueryClient = new QueryClient({
 registerOfflineMutations(queryClient);
 const router = createAppRouter(queryClient);
 
+// The first page is on screen: take away the loading splash from index.html.
+const stopSplash = router.subscribe('onResolved', () => {
+  stopSplash();
+  document.getElementById('boot-splash')?.remove();
+  document.getElementById('root')?.removeAttribute('aria-busy');
+});
+
 // TanStack Query assumes "online" until the browser fires an offline event, so an app opened
 // with no connection would try the network and land on the error page. Start from the truth.
 if (typeof navigator !== 'undefined' && navigator.onLine === false) onlineManager.setOnline(false);

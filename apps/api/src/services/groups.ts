@@ -30,6 +30,7 @@ import { newId } from '../lib/ids';
 import type { Audit, AuditContext } from './audit';
 import type { AvatarUrl } from './avatars';
 import type { DailyLimits } from './daily-limits';
+import type { DirectService } from './direct';
 import type { EmailSender } from './email';
 import type { Viewer } from './membership';
 import type { SmsSender } from './sms';
@@ -59,6 +60,7 @@ interface Deps {
   email: EmailSender;
   sms: SmsSender;
   tasks: TaskService;
+  direct: DirectService;
 }
 
 export function createGroupService(d: Deps) {
@@ -103,12 +105,25 @@ export function createGroupService(d: Deps) {
     });
   }
 
-  /** The group, if the viewer is a member. Anything else is a 404 (never reveal other groups). */
-  async function memberGroup(viewer: Viewer, id: string): Promise<GroupRow> {
+  /**
+   * The group, if the viewer is a member. Anything else is a 404 (never reveal other groups).
+   * Direct spaces (two people) can be read, but never managed, invited to or left.
+   */
+  async function memberGroup(
+    viewer: Viewer,
+    id: string,
+    opts: { allowDirect?: boolean } = {},
+  ): Promise<GroupRow> {
     if (!viewer.groupRoles[id]) throw notFound();
     const g = await activeGroup(id);
     if (!g) throw notFound();
+    if (g.kind === 'direct' && !opts.allowDirect) throw notFound();
     return g;
+  }
+
+  /** Real groups only: direct spaces don't count towards the group limit. */
+  async function realGroupCount(viewer: Viewer) {
+    return (await d.direct.realGroupIds(viewer)).length;
   }
 
   const countMembers = async (groupId: string) =>
@@ -136,10 +151,14 @@ export function createGroupService(d: Deps) {
           ),
         ),
     ]);
+    const direct = g.kind === 'direct';
+    const person = direct ? await d.direct.otherPerson(g.id, viewer.id) : null;
     return {
       id: g.id,
-      name: g.name,
+      name: direct ? (person?.name ?? '') : g.name,
       icon: g.icon,
+      kind: g.kind,
+      person,
       role,
       memberCount,
       membersCanInvite: g.membersCanInvite,
@@ -147,8 +166,8 @@ export function createGroupService(d: Deps) {
       openTaskCount: open[0]?.n ?? 0,
       createdAt: g.createdAt.toISOString(),
       permissions: {
-        manage: canManageGroup(viewer, g.id),
-        invite: canInvite(viewer, { id: g.id, membersCanInvite: g.membersCanInvite }),
+        manage: !direct && canManageGroup(viewer, g.id),
+        invite: !direct && canInvite(viewer, { id: g.id, membersCanInvite: g.membersCanInvite }),
       },
     };
   }
@@ -197,19 +216,24 @@ export function createGroupService(d: Deps) {
       const ids = Object.keys(viewer.groupRoles);
       if (!ids.length) return [];
       const rows = await db.query.groups.findMany({
-        where: and(inArray(groups.id, ids), isNull(groups.deletedAt), isNull(groups.removedAt)),
+        where: and(
+          inArray(groups.id, ids),
+          eq(groups.kind, 'group'),
+          isNull(groups.deletedAt),
+          isNull(groups.removedAt),
+        ),
         orderBy: [asc(groups.name), asc(groups.id)],
       });
       return Promise.all(rows.map((g) => toDto(g, viewer.groupRoles[g.id]!, viewer)));
     },
 
     async get(viewer: Viewer, id: string): Promise<GroupDto> {
-      const g = await memberGroup(viewer, id);
+      const g = await memberGroup(viewer, id, { allowDirect: true });
       return toDto(g, viewer.groupRoles[id]!, viewer);
     },
 
     async create(viewer: Viewer, input: z.output<typeof groupCreateSchema>, meta: AuditContext) {
-      if (Object.keys(viewer.groupRoles).length >= GROUPS.maxGroupsPerUser)
+      if ((await realGroupCount(viewer)) >= GROUPS.maxGroupsPerUser)
         throw new AppError(
           'too_many_groups',
           `You can be in up to ${GROUPS.maxGroupsPerUser} groups`,
@@ -268,7 +292,7 @@ export function createGroupService(d: Deps) {
     },
 
     async members(viewer: Viewer, id: string): Promise<GroupMemberDto[]> {
-      await memberGroup(viewer, id);
+      await memberGroup(viewer, id, { allowDirect: true });
       return Promise.all((await memberRows(id)).map(toMember));
     },
 
@@ -484,7 +508,7 @@ export function createGroupService(d: Deps) {
         });
       return {
         code: invite.code,
-        group: { id: group.id, name: group.name, icon: group.icon },
+        group: { id: group.id, name: group.name, icon: group.icon, kind: group.kind },
         inviterFirstName: firstName(inviterName),
         memberCount: await countMembers(group.id),
         restricted: invite.channel,
@@ -515,7 +539,7 @@ export function createGroupService(d: Deps) {
             details: { reason: 'wrong_account', channel: invite.channel },
           });
       }
-      if (Object.keys(viewer.groupRoles).length >= GROUPS.maxGroupsPerUser)
+      if ((await realGroupCount(viewer)) >= GROUPS.maxGroupsPerUser)
         throw new AppError(
           'too_many_groups',
           `You can be in up to ${GROUPS.maxGroupsPerUser} groups`,

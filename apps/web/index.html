@@ -12,7 +12,13 @@
     <script src="/boot.js"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root" aria-busy="true"></div>
+    <!-- Shown until the first page is ready (removed in src/main.tsx), so a slow sign-in check
+         never looks like a blank screen. Decorative: #root carries aria-busy meanwhile. -->
+    <div id="boot-splash" aria-hidden="true">
+      <img src="/icons/favicon.svg" alt="" width="56" height="56" />
+      <span class="boot-splash__dots"><i></i><i></i><i></i></span>
+    </div>
     <noscript>ToDo needs JavaScript to run.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>

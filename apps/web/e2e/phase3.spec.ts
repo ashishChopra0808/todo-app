@@ -123,7 +123,7 @@ test('offline: tick done and add a task offline, see "waiting to sync", then it 
   expect(open.items.map((t: { title: string }) => t.title)).toContain('Buy bulbs');
 });
 
-test('simple mode: big home, speak to someone, they get it as a task', async ({
+test('simple mode: people and groups apart; speak to someone privately, they get it as a task', async ({
   page,
   browser,
 }, info) => {
@@ -135,6 +135,14 @@ test('simple mode: big home, speak to someone, they get it as a task', async ({
   await expect(ravi.getByRole('button', { name: 'Hear' })).toBeVisible();
   await expect(ravi.getByRole('navigation')).toHaveCount(0); // no bottom nav or sidebar
   await expectAccessible(ravi);
+  // People and groups are listed apart, like WhatsApp.
+  await expect(ravi.getByRole('heading', { name: 'Your people' })).toBeVisible();
+  await expect(ravi.getByRole('heading', { name: 'Your groups' })).toBeVisible();
+  await ravi.getByRole('link', { name: /^Home 2 people/ }).click();
+  await expect(ravi.getByRole('button', { name: 'Speak to Home' })).toBeVisible();
+  await expect(ravi.getByText('No messages in Home yet.')).toBeVisible();
+  await expectAccessible(ravi);
+  await ravi.getByRole('link', { name: 'Home', exact: true }).click();
 
   await ravi.getByRole('link', { name: /Asha Verma/ }).click();
   await ravi.getByRole('button', { name: 'Speak to Asha Verma' }).click();
@@ -148,6 +156,12 @@ test('simple mode: big home, speak to someone, they get it as a task', async ({
   // Asha (full app) gets it as a voice task assigned to her.
   await page.goto('/inbox');
   await expect(page.getByText(/Ravi Kumar gave you “Voice message/)).toBeVisible();
+  // In the full app it's under People, in a chat only the two of them see.
+  await page.goto('/groups');
+  await page.getByRole('button', { name: 'Open chat with Ravi Kumar' }).click();
+  await expect(page.getByText('Only you and Ravi Kumar can see these tasks.')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Voice message/ }).first()).toBeVisible();
+  await expectAccessible(page);
   // Any other page sends a Simple mode user back to Simple mode.
   await ravi.goto('/tasks');
   await expect(ravi).toHaveURL(/\/simple$/);

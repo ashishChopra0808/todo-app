@@ -323,7 +323,9 @@ export function createReportService(d: Deps) {
         snapshot: r.snapshot,
         current,
         owner: owner ? { id: owner.id, name: owner.name, suspended: !!owner.suspendedAt } : null,
-        group: group ? { id: group.id, name: group.name, icon: group.icon } : null,
+        group: group
+          ? { id: group.id, name: group.name, icon: group.icon, kind: group.kind }
+          : null,
         context,
       };
     },

@@ -5,6 +5,9 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 const API = process.env.VITE_API_PROXY ?? 'http://localhost:3000';
 
+// The deployed commit (Settings → version, Sentry release). Cloudflare Pages sets CF_PAGES_COMMIT_SHA.
+process.env.VITE_APP_VERSION ??= process.env.CF_PAGES_COMMIT_SHA?.slice(0, 7);
+
 /** Reads the "/*" block of public/_headers so `vite preview` serves the same security headers as Cloudflare. */
 function productionHeaders(): Record<string, string> {
   const text = readFileSync(new URL('./public/_headers', import.meta.url), 'utf8');

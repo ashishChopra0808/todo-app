@@ -2108,6 +2108,37 @@ textarea.input {
   text-decoration: none;
   text-align: center;
 }
+/* Groups in Simple mode: one wide row each, separate from people (like WhatsApp). */
+.simple__groups {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.simple__group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  min-block-size: 88px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  color: inherit;
+  text-decoration: none;
+}
+.simple__group:focus-visible,
+.simple__group:hover {
+  border-color: var(--color-accent);
+}
+.simple__group-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-inline-size: 0;
+}
 .simple__person-name {
   font-size: 20px;
   font-weight: 600;
@@ -2169,6 +2200,55 @@ textarea.input {
   border: 1px solid var(--color-border-strong);
   color: var(--color-text);
   font-size: 14px;
+}
+
+/* First load: the logo and three dots until the first page is ready (index.html, main.tsx).
+   Fades in after 300 ms, so fast loads never flash it. */
+#boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-5, 20px);
+  background: var(--color-bg, #f6f5f1);
+  opacity: 0;
+  animation: route-progress-show 0s linear 300ms forwards;
+}
+.boot-splash__dots {
+  display: flex;
+  gap: 8px;
+}
+.boot-splash__dots i {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--color-accent, #2f6b5f);
+  animation: boot-dot 1.2s ease-in-out infinite;
+}
+.boot-splash__dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.boot-splash__dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes boot-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot-splash__dots i {
+    animation: none;
+    opacity: 0.6;
+  }
 }
 
 /* Thin bar while a page change waits on the server, so a tap never looks ignored. */

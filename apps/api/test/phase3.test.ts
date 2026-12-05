@@ -353,20 +353,47 @@ describe('notifications', () => {
 });
 
 describe('simple mode', () => {
-  it('home shows people, the newest message and a task for me; a conversation pairs tasks and replies', async () => {
+  it('home lists people and groups apart; a message to a person is private to the two of you', async () => {
     const { asha, ravi, g, ids } = await pair();
+    // A third member of the same group, who must never see Asha's private messages to Ravi.
+    const meera = await signUpWithEmail(ctx, 'meera@example.com', 'Meera');
+    await joinByLink(asha, meera, g.id);
+
+    // Asha speaks to Ravi: the app opens their private space, then sends a voice task there.
+    const open = await asha.post(`/api/v1/people/${ids.ravi}/direct`);
+    expect(open.statusCode, open.body).toBe(200);
+    const space = open.json().groupId as string;
+    expect(space).not.toBe(g.id);
+    // Opening it again (from either side) gives the same space.
+    expect((await ravi.post(`/api/v1/people/${ids.asha}/direct`)).json().groupId).toBe(space);
+
     const rec = (await upload(asha, 'task_audio')).json();
     const t = (
       await asha.post('/api/v1/tasks', {
         title: 'Voice task',
-        groupId: g.id,
+        groupId: space,
         assigneeId: ids.ravi,
         audioFileId: rec.id,
       })
     ).json();
+    expect(t.group).toEqual({ id: space, name: 'Ravi Kumar', icon: null, kind: 'direct' });
+
+    // Meera can't see it, in any list or by id.
+    expect((await meera.get(`/api/v1/tasks/${t.id}`)).statusCode).toBe(404);
+    const meeraIds = (await meera.get('/api/v1/tasks?view=all&limit=100'))
+      .json()
+      .items.map((x: { id: string }) => x.id);
+    expect(meeraIds).not.toContain(t.id);
+    expect((await meera.get(`/api/v1/groups/${space}`)).statusCode).toBe(404);
+
     const home = (await ravi.get('/api/v1/simple/home')).json();
-    expect(home.people).toEqual([
-      expect.objectContaining({ id: ids.asha, name: 'Asha Verma', groupId: g.id, unread: 1 }),
+    expect(home.people).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: ids.asha, name: 'Asha Verma', groupId: space, unread: 1 }),
+      ]),
+    );
+    expect(home.groups).toEqual([
+      expect.objectContaining({ id: g.id, name: 'Sharma family', memberCount: 3, unread: 0 }),
     ]);
     expect(home.newest).toMatchObject({
       kind: 'task',
@@ -374,12 +401,15 @@ describe('simple mode', () => {
       fromMe: false,
       unread: true,
       audio: { id: rec.id },
+      chat: { kind: 'person', id: ids.asha },
     });
     expect(home.taskForMe).toMatchObject({ taskId: t.id, forMe: true });
 
     const reply = (await upload(ravi, 'comment_audio')).json();
     await ravi.post(`/api/v1/tasks/${t.id}/comments`, { audioFileId: reply.id });
     const conv = (await asha.get(`/api/v1/simple/people/${ids.ravi}`)).json();
+    expect(conv.kind).toBe('person');
+    expect(conv.person).toMatchObject({ id: ids.ravi, groupId: space });
     expect(conv.items.map((i: { kind: string; fromMe: boolean }) => [i.kind, i.fromMe])).toEqual([
       ['task', true],
       ['reply', false],
@@ -390,12 +420,102 @@ describe('simple mode', () => {
       false,
     );
 
+    // The group chat doesn't show the private message.
+    const groupChat = (await ravi.get(`/api/v1/simple/groups/${g.id}`)).json();
+    expect(groupChat.kind).toBe('group');
+    expect(groupChat.items).toEqual([]);
+
     // "Yes, done".
     await ravi.patch(`/api/v1/tasks/${t.id}`, { version: 1, status: 'done' });
     expect((await ravi.get('/api/v1/simple/home')).json().taskForMe).toBeNull();
+    // Ravi sees the space named after Asha.
+    expect((await ravi.get(`/api/v1/tasks/${t.id}`)).json().group.name).toBe('Asha Verma');
 
     // Only people you share a group with.
     const stranger = await signUpWithEmail(ctx, 'stranger@example.com', 'Stranger');
-    expect((await asha.get(`/api/v1/simple/people/${await meId(stranger)}`)).statusCode).toBe(404);
+    const strangerId = await meId(stranger);
+    expect((await asha.get(`/api/v1/simple/people/${strangerId}`)).statusCode).toBe(404);
+    expect((await asha.post(`/api/v1/people/${strangerId}/direct`)).statusCode).toBe(404);
+    expect((await asha.post(`/api/v1/people/${ids.asha}/direct`)).statusCode).toBe(404);
+  });
+
+  it('a message to a group is for everyone in it, and replies show in the group chat', async () => {
+    const { asha, ravi, g, ids } = await pair();
+    const rec = (await upload(asha, 'task_audio')).json();
+    const t = (
+      await asha.post('/api/v1/tasks', { title: 'Voice task', groupId: g.id, audioFileId: rec.id })
+    ).json();
+    expect(t.assignee).toBeNull();
+    await ravi.post(`/api/v1/tasks/${t.id}/comments`, { body: 'On my way' });
+    const chat = (await asha.get(`/api/v1/simple/groups/${g.id}`)).json();
+    expect(chat.group).toMatchObject({ id: g.id, name: 'Sharma family', kind: 'group' });
+    expect(chat.items.map((i: { kind: string; fromMe: boolean }) => [i.kind, i.fromMe])).toEqual([
+      ['task', true],
+      ['reply', false],
+    ]);
+    expect(chat.items[1]).toMatchObject({
+      from: { id: ids.ravi },
+      chat: { kind: 'group', id: g.id },
+      unread: true,
+    });
+    const home = (await asha.get('/api/v1/simple/home')).json();
+    expect(home.groups[0]).toMatchObject({ id: g.id, unread: 1 });
+    expect(home.newest).toMatchObject({ kind: 'reply', chat: { kind: 'group', id: g.id } });
+    await asha.post(`/api/v1/simple/groups/${g.id}/heard`);
+    expect((await asha.get('/api/v1/simple/home')).json().groups[0].unread).toBe(0);
+
+    // Not a member: the group chat doesn't exist for you.
+    const stranger = await signUpWithEmail(ctx, 'stranger2@example.com', 'Stranger');
+    expect((await stranger.get(`/api/v1/simple/groups/${g.id}`)).statusCode).toBe(404);
+  });
+});
+
+describe('people (private spaces)', () => {
+  it('stay out of group lists and group management, and close when you stop sharing a group', async () => {
+    const { asha, ravi, g, ids } = await pair();
+    const space = (await asha.post(`/api/v1/people/${ids.ravi}/direct`)).json().groupId as string;
+
+    // People lists Ravi with the space; Groups doesn't list the space.
+    expect((await asha.get('/api/v1/people')).json()).toEqual([
+      expect.objectContaining({ id: ids.ravi, directGroupId: space }),
+    ]);
+    expect((await asha.get('/api/v1/groups')).json().map((x: { id: string }) => x.id)).toEqual([
+      g.id,
+    ]);
+
+    // It reads like a group (tasks, members) but shows the other person and can't be managed.
+    const dto = (await asha.get(`/api/v1/groups/${space}`)).json();
+    expect(dto).toMatchObject({
+      kind: 'direct',
+      name: 'Ravi Kumar',
+      person: { id: ids.ravi },
+      memberCount: 2,
+      permissions: { manage: false, invite: false },
+    });
+    expect((await asha.get(`/api/v1/groups/${space}/members`)).statusCode).toBe(200);
+    expect((await asha.patch(`/api/v1/groups/${space}`, { name: 'x' })).statusCode).toBe(404);
+    expect((await asha.del(`/api/v1/groups/${space}`)).statusCode).toBe(404);
+    expect(
+      (await asha.post(`/api/v1/groups/${space}/invites`, { channel: 'link' })).statusCode,
+    ).toBe(404);
+    expect((await asha.del(`/api/v1/groups/${space}/members/${ids.asha}`)).statusCode).toBe(404);
+
+    const t = (
+      await asha.post('/api/v1/tasks', { title: 'Buy milk', groupId: space, assigneeId: ids.ravi })
+    ).json();
+
+    // Ravi leaves the family group: they no longer share a group, so nothing new can be sent,
+    // and the chat leaves People and Simple mode. What was said stays with each of them.
+    expect((await ravi.del(`/api/v1/groups/${g.id}/members/${ids.ravi}`)).statusCode).toBe(200);
+    expect(
+      (await asha.post('/api/v1/tasks', { title: 'Again', groupId: space, assigneeId: ids.ravi }))
+        .statusCode,
+    ).toBe(404);
+    expect((await asha.post(`/api/v1/tasks/${t.id}/comments`, { body: 'Hello?' })).statusCode).toBe(
+      404,
+    );
+    expect((await asha.get('/api/v1/people')).json()).toEqual([]);
+    expect((await asha.get('/api/v1/simple/home')).json().people).toEqual([]);
+    expect((await ravi.get(`/api/v1/tasks/${t.id}`)).statusCode).toBe(200);
   });
 });

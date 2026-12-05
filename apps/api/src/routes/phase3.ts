@@ -88,10 +88,17 @@ export function phase3Routes(app: FastifyInstance, deps: AppDeps) {
 
   app.get('/api/v1/simple/home', pre, async (req) => deps.simple.home(await deps.viewerOf(req)));
   app.get('/api/v1/simple/people/:id', pre, async (req) =>
-    deps.simple.conversation(await deps.viewerOf(req), id(req.params)),
+    deps.simple.personChat(await deps.viewerOf(req), id(req.params)),
+  );
+  app.get('/api/v1/simple/groups/:id', pre, async (req) =>
+    deps.simple.groupChat(await deps.viewerOf(req), id(req.params)),
   );
   app.post('/api/v1/simple/people/:id/heard', pre, async (req, reply) => {
-    await deps.simple.markHeard(await deps.viewerOf(req), id(req.params));
+    await deps.simple.markHeard(await deps.viewerOf(req), { kind: 'person', id: id(req.params) });
+    return reply.status(204).send();
+  });
+  app.post('/api/v1/simple/groups/:id/heard', pre, async (req, reply) => {
+    await deps.simple.markHeard(await deps.viewerOf(req), { kind: 'group', id: id(req.params) });
     return reply.status(204).send();
   });
 }

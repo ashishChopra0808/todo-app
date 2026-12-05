@@ -53,6 +53,7 @@ const InboxPage = lazyRouteComponent(() => import('./routes/inbox'), 'InboxPage'
 const SimpleHomePage = lazyRouteComponent(() => import('./routes/simple'), 'SimpleHomePage');
 const SimplePersonPage = lazyRouteComponent(() => import('./routes/simple'), 'SimplePersonPage');
 const SimpleTaskPage = lazyRouteComponent(() => import('./routes/simple'), 'SimpleTaskPage');
+const SimpleGroupPage = lazyRouteComponent(() => import('./routes/simple'), 'SimpleGroupPage');
 
 interface Ctx {
   queryClient: QueryClient;
@@ -302,6 +303,11 @@ const simplePerson = createRoute({
   path: '/simple/person/$id',
   component: SimplePersonPage,
 });
+const simpleGroup = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/simple/group/$id',
+  component: SimpleGroupPage,
+});
 const simpleTask = createRoute({
   getParentRoute: () => appRoute,
   path: '/simple/task/$id',
@@ -364,6 +370,7 @@ const routeTree = rootRoute.addChildren([
     inbox,
     simpleHome,
     simplePerson,
+    simpleGroup,
     simpleTask,
     taskDetail,
     editTask,

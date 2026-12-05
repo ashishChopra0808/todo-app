@@ -17,6 +17,7 @@ import { AppError, notFound } from '../lib/errors';
 import { newId } from '../lib/ids';
 import type { AvatarUrl } from './avatars';
 import type { DailyLimits } from './daily-limits';
+import type { DirectService } from './direct';
 import type { FileService } from './files';
 import type { Viewer } from './membership';
 import type { NotificationService } from './notifications';
@@ -31,7 +32,11 @@ export function createCommentService(
   tasks: TaskService,
   avatarUrl: AvatarUrl,
   limits: DailyLimits,
-  extra: { files: FileService; notify: NotificationService['notify'] },
+  extra: {
+    files: FileService;
+    notify: NotificationService['notify'];
+    direct: Pick<DirectService, 'assertCanPost'>;
+  },
 ) {
   const selectJoined = () =>
     db
@@ -119,6 +124,7 @@ export function createCommentService(
       const task = await tasks.getVisible(viewer, taskId);
       if (!canComment(viewer, taskFacts(task)))
         throw new AppError('forbidden', 'You cannot comment on this task');
+      await extra.direct.assertCanPost(viewer, task.groupId);
       const id = input.id ?? newId();
       if (input.id) {
         const existing = await db.query.comments.findFirst({ where: eq(comments.id, id) });

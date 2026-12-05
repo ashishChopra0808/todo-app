@@ -28,6 +28,7 @@ import { AppError, notFound } from '../lib/errors';
 import { newId } from '../lib/ids';
 import type { AvatarUrl } from './avatars';
 import type { DailyLimits } from './daily-limits';
+import { directMemberNames, otherName, type DirectService } from './direct';
 import type { FileService } from './files';
 import { groupIdsOf, type Viewer } from './membership';
 import type { NotificationService } from './notifications';
@@ -92,6 +93,8 @@ type JoinedRow = {
   assigneeAvatarKey: string | null;
   groupName: string | null;
   groupIcon: string | null;
+  groupKind: 'group' | 'direct' | null;
+  directNames: string[] | null;
   commentCount: number;
 };
 
@@ -105,7 +108,11 @@ export function createTaskService(
   db: Db,
   avatarUrl: AvatarUrl,
   limits: DailyLimits,
-  extra: { files: FileService; notify: NotificationService['notify'] },
+  extra: {
+    files: FileService;
+    notify: NotificationService['notify'];
+    direct: Pick<DirectService, 'assertCanPost'>;
+  },
 ) {
   const selectJoined = () =>
     db
@@ -117,6 +124,8 @@ export function createTaskService(
         assigneeAvatarKey: assigneeAvatar.storageKey,
         groupName: groups.name,
         groupIcon: groups.icon,
+        groupKind: groups.kind,
+        directNames: directMemberNames,
         commentCount,
       })
       .from(tasks)
@@ -133,7 +142,14 @@ export function createTaskService(
     const facts = taskFacts(t);
     const group: GroupRef | null =
       t.groupId && row.groupName !== null
-        ? { id: t.groupId, name: row.groupName, icon: row.groupIcon }
+        ? row.groupKind === 'direct'
+          ? {
+              id: t.groupId,
+              name: otherName(row.directNames, viewer.id),
+              icon: null,
+              kind: 'direct',
+            }
+          : { id: t.groupId, name: row.groupName, icon: row.groupIcon, kind: 'group' }
         : null;
     return {
       id: t.id,
@@ -349,6 +365,7 @@ export function createTaskService(
       const groupId = input.groupId ?? null;
       // A group the viewer isn't in looks the same as one that doesn't exist.
       if (!canCreateTaskIn(viewer, groupId)) throw notFound();
+      await extra.direct.assertCanPost(viewer, groupId);
       let assigneeId: string | null;
       if (!groupId) {
         if (input.assigneeId && input.assigneeId !== viewer.id)
@@ -428,6 +445,7 @@ export function createTaskService(
         if (targetGroup && !viewer.groupRoles[targetGroup]) throw notFound();
         throw new AppError('forbidden', 'Only the person who created a task can move it');
       }
+      if (moving) await extra.direct.assertCanPost(viewer, targetGroup);
 
       // Work out the assignee after this change.
       let nextAssignee = current.assigneeId;

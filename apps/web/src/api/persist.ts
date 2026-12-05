@@ -27,5 +27,5 @@ export async function clearOfflineData() {
 }
 
 /** Bumped when cached shapes change, so an old cache is thrown away instead of misread. */
-export const CACHE_BUSTER = 'p3-1';
+export const CACHE_BUSTER = 'p4-direct';
 export const CACHE_MAX_AGE = 7 * 24 * 3600 * 1000;

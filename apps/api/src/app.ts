@@ -29,6 +29,7 @@ import { createCommentService, type CommentService } from './services/comments';
 import { createDailyLimits } from './services/daily-limits';
 import { createFileService, type FileService } from './services/files';
 import { createNotificationService, type NotificationService } from './services/notifications';
+import { createDirectService, type DirectService } from './services/direct';
 import { createSimpleService, type SimpleService } from './services/simple';
 import { createGroupService, type GroupService } from './services/groups';
 import { createReportService, type ReportService } from './services/reports';
@@ -57,6 +58,7 @@ export interface AppDeps {
   files: FileService;
   notifications: NotificationService;
   simple: SimpleService;
+  direct: DirectService;
   accounts: AccountService;
   viewerOf: ViewerOf;
   requireUser: RequireUser;
@@ -107,7 +109,8 @@ export async function buildApp(
   const files = createFileService(db, storage, limits);
   const notifications = createNotificationService({ db, config, email, avatarUrl, log: app.log });
   const notify = notifications.notify.bind(notifications);
-  const tasks = createTaskService(db, avatarUrl, limits, { files, notify });
+  const direct = createDirectService(db, avatarUrl);
+  const tasks = createTaskService(db, avatarUrl, limits, { files, notify, direct });
   const groups = createGroupService({
     db,
     config,
@@ -118,9 +121,10 @@ export async function buildApp(
     email,
     sms,
     tasks,
+    direct,
   });
-  const comments = createCommentService(db, tasks, avatarUrl, limits, { files, notify });
-  const simple = createSimpleService(db, files, avatarUrl);
+  const comments = createCommentService(db, tasks, avatarUrl, limits, { files, notify, direct });
+  const simple = createSimpleService(db, files, direct);
   const reports = createReportService({ db, config, audit, limits, tasks, comments });
 
   const deps: AppDeps = {
@@ -140,6 +144,7 @@ export async function buildApp(
     files,
     notifications,
     simple,
+    direct,
     viewerOf: createViewerLoader(db),
     accounts: createAccountService(db, storage, crypto, groups),
     requireUser: createAuthGuard(auth, db),
