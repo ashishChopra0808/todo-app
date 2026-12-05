@@ -100,10 +100,19 @@ required setting is missing or unsafe (for example the log email driver, or an `
 - **Simple mode** — `/simple`: a voice-first view over the same tasks and comments (a "message" is a
   voice task given to someone in a shared group; a reply is a comment).
 - **Backups** — `.github/workflows/backup.yml` (daily pg_dump to R2, once its secrets are set).
-- **Safety** — a Report option on tasks, comments, members and groups. The owner review page `/admin`
-  is only for verified accounts listed in `OWNER_EMAILS` (everyone else gets 404). Removing keeps the
-  content hidden for 180 days as evidence; suspending signs the person out everywhere and hides their
+- **Safety** — a Report option on tasks, comments, members and groups. Removing keeps the content
+  hidden for 180 days as evidence; suspending signs the person out everywhere and hides their
   content. Daily limits per person (Redis): 20 invites (10 by SMS), 200 tasks, 300 comments, 20 reports.
+- **Admin panel** — `/admin`, not linked anywhere; everyone but staff gets 404. Roles: owner
+  (`OWNER_EMAILS`, plus any added in the panel), moderator, support. Staff need an authenticator app
+  (2FA); the admin session ends after 30 minutes idle or 8 hours, and sensitive actions ask for a
+  fresh code. Screens: reports queue (urgent first, 24-hour/15-day due dates, restore), cases
+  (complaints and DPDP data requests with deadlines, replies by email in English/Hindi), user lookup
+  (exact email/phone/ID, masked; never anyone's content), legal requests with holds that stop the
+  daily purge, an append-only audit log (enforced by a database trigger) with CSV export, and team
+  management. People raise complaints and data requests from Settings → Your requests, or signed out
+  on `/grievance` after confirming their email. Optional Cloudflare Access gate (`ADMIN_REQUIRE_ACCESS`).
+  Spec: `claude/admin-spec.md` in the project.
 - **Security** — strict CSP and security headers (web: `apps/web/public/_headers`; API: Helmet),
   same-origin check on every state-changing request, input validation with Zod, uploads re-encoded,
   files served through signed, expiring URLs. Logs are JSON with a request ID and never contain

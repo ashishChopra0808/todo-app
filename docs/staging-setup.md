@@ -144,8 +144,10 @@ Use your phone for one account and a private/incognito window (or a second phone
 4. In the second account: the task is in **My tasks** with the group's name. Tick it done, open it, add a comment.
 5. In the first account: the group page → **Show done** → open the task. You see the status change and the comment.
 6. **Report** a comment (from the second account's comment) → open `https://<project>.pages.dev/admin` while
-   signed in with the email in `OWNER_EMAILS` → open the report → **Remove content**. The comment now reads
-   "Removed by a moderator" for everyone.
+   signed in with the email in `OWNER_EMAILS`. The first time, it asks you to set up two-step verification:
+   scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator…), enter the
+   6-digit code, and save the backup codes. Then **Reports** → open the report → **Remove content**. The
+   comment now reads "Removed by a moderator" for everyone.
 7. Group settings: make the other person an admin, remove them, leave, delete the group. Try leaving as the
    only admin: it tells you to make someone else admin first.
 
