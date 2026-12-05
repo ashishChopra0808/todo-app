@@ -16,6 +16,8 @@ or a person; everything else is already in the code and checked by CI.
 - [ ] **Sentry** DSNs set for web (`VITE_SENTRY_DSN`) and API (`SENTRY_DSN`).
 - [ ] **OWNER_EMAILS** set to the account(s) that review reports.
 - [ ] **Uptime monitor** on `https://<domain>/api/health` and `<railway url>/health/ready`.
+      `/health/ready` also shows `version` (the deployed commit) and `ms.database` / `ms.redis`
+      (should be under 10; higher means the database or Redis is in a different region).
 - [ ] Separate **production** Railway environment and Pages project, with their own secrets
       (`APP_ENV=production`). Staging keeps `SMS_DRIVER=forward-email`, which production refuses.
 
@@ -31,17 +33,24 @@ or a person; everything else is already in the code and checked by CI.
 - Daily `pg_dump` at 02:30 IST to a private R2 bucket: `.github/workflows/backup.yml`. It skips
   itself until these GitHub secrets exist: `BACKUP_DATABASE_URL`, `BACKUP_S3_ENDPOINT`,
   `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`.
-- [ ] **(you)** Create the `todo-backups` bucket, an R2 token for it only, a lifecycle rule
-      deleting files after 30 days, add the secrets, then run the workflow once by hand
+- [ ] **(you)** Create the `todo-backups` bucket and an R2 token for it only. Add two lifecycle
+      rules that delete objects after 30 days, one for the prefix `daily/` and one for
+      `files-deleted/`. **Not** a rule for the whole bucket: that would delete the copy of every
+      recording after 30 days. Add the secrets, then run the workflow once by hand
       (Actions → Daily database backup → Run workflow).
+- [ ] **(you)** Recordings and photos: create a second R2 token with Object Read on the app's
+      files bucket only, then add the secrets `FILES_S3_BUCKET`, `FILES_S3_ACCESS_KEY_ID` and
+      `FILES_S3_SECRET_ACCESS_KEY`. The same workflow then copies new files to `files/` and moves
+      files the app has deleted to `files-deleted/` (kept 30 days, so a mistake can be undone).
 - [ ] **Restore drill** (do once before launch, then every few months):
   1. Download the newest `daily/todo-*.dump` from the bucket.
   2. Create an empty database (a new Railway Postgres, or locally).
   3. `pg_restore --no-owner --no-privileges -d "<empty database URL>" todo-<date>.dump`
   4. Point a staging API at it and sign in. (Checked locally on 24 Nov 2026: users, tasks and
      groups came back intact.)
-- Recordings and photos live in R2, not the database. Turn on R2 bucket versioning or a second
-  copy if losing them would matter.
+- Recordings and photos live in R2, not the database. To restore them, copy `files/` (and, for
+  something deleted by mistake, the file from `files-deleted/`) back into the app bucket, e.g.
+  `aws s3 sync s3://todo-backups/files/ s3://<app bucket>/ --endpoint-url <R2 endpoint>`.
 
 ## 4. Quality gates (in CI on every push)
 
@@ -62,3 +71,14 @@ or a person; everything else is already in the code and checked by CI.
   recording need a connection (the app says so).
 - **Simple mode** is switched on per person in Settings (a family member can do it on their
   phone). Admins can't switch it on for someone remotely.
+- **People and groups are separate** (decision of 5 Dec), like WhatsApp. A message to a person
+  goes to a private space only the two of them see (`groups.kind = 'direct'`, hidden from group
+  lists, never managed or invited to). You can only message people you share a real group with;
+  if that stops, the chat stays readable but nothing new can be sent. A message to a group is for
+  everyone in it. In the full app, private chats are under Groups → People.
+
+## 6. Beta metrics
+
+`DATABASE_URL=<read-only URL> pnpm --filter @todo/api metrics` prints the last 8 weeks: active
+people, groups with real sharing, tasks per person, share of voice tasks, share done, sign-ups and
+Day-7 return. Demo accounts are left out. Use a read-only database user.

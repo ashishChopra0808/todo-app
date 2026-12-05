@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { SimpleItemDto } from '@todo/shared';
+import type { SimpleChatRef, SimpleItemDto } from '@todo/shared';
 import { useOnline } from '../api/offline';
 import { clearOfflineData } from '../api/persist';
 import {
@@ -10,13 +10,13 @@ import {
   useMe,
   useSendVoiceMessage,
   useSendVoiceReply,
+  useSimpleChat,
   useSimpleHome,
-  useSimplePerson,
   useTask,
   useToggleStatus,
 } from '../api/queries';
 import { Dialog } from '../components/Dialog';
-import { MiniAvatar } from '../components/GroupBits';
+import { GroupIcon, MiniAvatar } from '../components/GroupBits';
 import { Icon } from '../components/Icon';
 import { AudioPlayer, Recorder, formatDuration } from '../components/Recorder';
 import { ErrorState, LoadingList } from '../components/States';
@@ -214,6 +214,19 @@ function SignOut() {
   );
 }
 
+/** Where "Open" goes for a message: its person or its group. */
+function ChatLink({ chat, children }: { chat: SimpleChatRef; children: ReactNode }) {
+  return chat.kind === 'person' ? (
+    <Link to="/simple/person/$id" params={{ id: chat.id }} className="btn btn--secondary btn--big">
+      {children}
+    </Link>
+  ) : (
+    <Link to="/simple/group/$id" params={{ id: chat.id }} className="btn btn--secondary btn--big">
+      {children}
+    </Link>
+  );
+}
+
 export function SimpleHomePage() {
   const { t } = useTranslation();
   const me = useMe();
@@ -221,6 +234,10 @@ export function SimpleHomePage() {
   const home = useSimpleHome();
   const first = (me.data?.name ?? '').split(' ')[0] ?? '';
   const d = home.data;
+  const newestIn =
+    d?.newest?.chat.kind === 'group'
+      ? (d.groups.find((g) => g.id === d.newest!.chat.id)?.name ?? '')
+      : null;
   const hear = d
     ? [
         d.newest
@@ -229,6 +246,9 @@ export function SimpleHomePage() {
         d.taskForMe ? t('simple.hearTask', { task: d.taskForMe.title ?? '' }) : '',
         d.people.length
           ? t('simple.hearPeople', { names: d.people.map((p) => p.name).join(', ') })
+          : '',
+        d.groups.length
+          ? t('simple.hearGroups', { names: d.groups.map((g) => g.name).join(', ') })
           : '',
       ]
         .filter(Boolean)
@@ -249,16 +269,12 @@ export function SimpleHomePage() {
                 {t('simple.newMessage', { name: d!.newest.from?.name ?? t('notify.someone') })}
               </h2>
               <ItemCard item={d!.newest} tz={tz} />
-              {d!.newest.from && (
-                <Link
-                  to="/simple/person/$id"
-                  params={{ id: d!.newest.from.id }}
-                  className="btn btn--secondary btn--big"
-                >
-                  <Icon name="message" size={28} />
-                  {t('simple.openWith', { name: d!.newest.from.name })}
-                </Link>
-              )}
+              <ChatLink chat={d!.newest.chat}>
+                <Icon name="message" size={28} />
+                {newestIn !== null
+                  ? t('simple.openGroup', { name: newestIn })
+                  : t('simple.openWith', { name: d!.newest.from?.name ?? '' })}
+              </ChatLink>
             </section>
           )}
           {d!.taskForMe && d!.taskForMe.taskId !== d!.newest?.taskId && (
@@ -293,6 +309,33 @@ export function SimpleHomePage() {
               </ul>
             )}
           </section>
+          {d!.groups.length > 0 && (
+            <section aria-labelledby="s-groups">
+              <h2 id="s-groups" className="simple__card-title">
+                {t('simple.groups')}
+              </h2>
+              <ul className="simple__groups">
+                {d!.groups.map((g) => (
+                  <li key={g.id}>
+                    <Link to="/simple/group/$id" params={{ id: g.id }} className="simple__group">
+                      <GroupIcon group={g} size="lg" />
+                      <span className="simple__group-text">
+                        <span className="simple__person-name">{g.name}</span>
+                        <span className="simple__meta">
+                          {t('simple.groupMembers', { count: g.memberCount })}
+                        </span>
+                      </span>
+                      {g.unread > 0 && (
+                        <span className="simple__badge">
+                          {t('simple.unread', { count: g.unread })}
+                        </span>
+                      )}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <Link to="/settings" className="simple__exit">
             {t('simple.fullApp')}
           </Link>
@@ -304,24 +347,37 @@ export function SimpleHomePage() {
 }
 
 export function SimplePersonPage() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  return <SimpleChatPage chat={{ kind: 'person', id }} />;
+}
+
+export function SimpleGroupPage() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  return <SimpleChatPage chat={{ kind: 'group', id }} />;
+}
+
+/** A chat with one person (private) or a group (everyone in it hears). */
+function SimpleChatPage({ chat }: { chat: SimpleChatRef }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const toast = useToast();
   const online = useOnline();
-  const { id } = useParams({ strict: false }) as { id: string };
   const me = useMe();
   const tz = me.data?.timeZone ?? 'Asia/Kolkata';
-  const conv = useSimplePerson(id);
+  const conv = useSimpleChat(chat);
   const heard = useMarkHeard();
   const send = useSendVoiceMessage();
   const [mode, setMode] = useState<'list' | 'record' | 'sent'>('list');
-  const person = conv.data?.person;
+  const data = conv.data;
+  const who = data ? (data.kind === 'person' ? data.person : data.group) : undefined;
+  const unread = who?.unread ?? 0;
+  const isGroup = chat.kind === 'group';
 
   useEffect(() => {
-    if (conv.data && conv.data.person.unread > 0) heard.mutate(id);
-  }, [conv.data?.person.unread]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (unread > 0) heard.mutate(chat);
+  }, [unread]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const name = person?.name ?? '';
+  const name = who?.name ?? '';
   if (mode === 'sent')
     return (
       <SimpleFrame title={name} hear={t('simple.sentTo', { name })} back>
@@ -333,7 +389,14 @@ export function SimplePersonPage() {
     <SimpleFrame
       title={name}
       back
-      hear={conv.data ? t('simple.hearConversation', { count: conv.data.items.length, name }) : ''}
+      hear={
+        data
+          ? t(isGroup ? 'simple.hearGroupConversation' : 'simple.hearConversation', {
+              count: data.items.length,
+              name,
+            })
+          : ''
+      }
     >
       {conv.isPending ? (
         <LoadingList rows={3} />
@@ -341,6 +404,9 @@ export function SimplePersonPage() {
         <ErrorState message={errorMessage(conv.error, t)} />
       ) : mode === 'record' ? (
         <section className="simple__card" aria-label={t('simple.speakTo', { name })}>
+          <p className="simple__meta">
+            {t(isGroup ? 'simple.groupNote' : 'simple.privateNote', { name })}
+          </p>
           <Recorder
             big
             autoStart
@@ -351,8 +417,8 @@ export function SimplePersonPage() {
               send.mutate(
                 {
                   rec,
-                  to: id,
-                  groupId: person!.groupId,
+                  chat,
+                  groupId: conv.data.kind === 'person' ? conv.data.person.groupId : chat.id,
                   title: t('simple.messageTitle', {
                     when: formatDateTime(new Date().toISOString(), tz, intlLocale()),
                   }),
@@ -376,7 +442,9 @@ export function SimplePersonPage() {
       ) : (
         <>
           {conv.data.items.length === 0 ? (
-            <p className="simple__big-text">{t('simple.noMessages', { name })}</p>
+            <p className="simple__big-text">
+              {t(isGroup ? 'simple.noMessagesGroup' : 'simple.noMessages', { name })}
+            </p>
           ) : (
             <ol className="simple__list">
               {conv.data.items.slice(-10).map((item) => (
@@ -469,7 +537,14 @@ export function SimpleTaskPage() {
                 busy={reply.isPending}
                 onUse={(rec) =>
                   reply.mutate(
-                    { rec, taskId: id, personId: task.data.createdBy?.id ?? '' },
+                    {
+                      rec,
+                      taskId: id,
+                      chat:
+                        task.data.group?.kind === 'group'
+                          ? { kind: 'group', id: task.data.group.id }
+                          : { kind: 'person', id: task.data.createdBy?.id ?? '' },
+                    },
                     {
                       onSuccess: () => setMode('sent'),
                       onError: (err) => toast(errorMessage(err, t), { tone: 'error' }),

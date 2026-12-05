@@ -90,6 +90,8 @@
     },
     "method": {
       "label": "Log in with",
+      "labelSignUp": "Sign up with",
+      "labelReset": "Send the code by",
       "email": "Email",
       "phone": "Phone"
     },
@@ -712,7 +714,8 @@
     "remove": "Remove content",
     "suspendUser": "Suspend account",
     "dismiss": "Dismiss",
-    "closed": "Report closed."
+    "closed": "Report closed.",
+    "privateChat": "Private chat"
   },
   "notify": {
     "someone": "Someone",
@@ -878,10 +881,28 @@
     "signOutTitle": "Log out of ToDo?",
     "signOutBody": "You will need your phone number or email and your password to come back.",
     "signOutYes": "Yes, log out",
-    "signOutNo": "No, stay"
+    "signOutNo": "No, stay",
+    "groups": "Your groups",
+    "noGroups": "No groups yet.",
+    "hearGroups": "Your groups: {{names}}",
+    "groupMembers_one": "{{count}} person",
+    "groupMembers_other": "{{count}} people",
+    "noMessagesGroup": "No messages in {{name}} yet.",
+    "hearGroupConversation": "{{count}} messages in {{name}}. Everyone in the group hears what you send.",
+    "groupNote": "Everyone in {{name}} hears this.",
+    "privateNote": "Only {{name}} hears this.",
+    "openGroup": "Open {{name}}"
   },
   "staging": {
     "smsCode": "Test version: text messages aren't sent to phones yet. This code went to the team's email inbox instead.",
     "smsInvite": "Test version: invite texts go to the team's email inbox, not to this phone. To reach the person now, send them a link invite instead."
+  },
+  "people": {
+    "title": "People",
+    "subtitle": "Private chats with people you share a group with. Only the two of you see them.",
+    "empty": "Nobody yet. When you join a group, its people show here.",
+    "open": "Open chat with {{name}}",
+    "private": "Only you and {{name}} can see these tasks.",
+    "opening": "Opening…"
   }
 }

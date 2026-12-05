@@ -70,7 +70,10 @@ function Detail({ id, tz, onClosed }: { id: string; tz: string; onClosed: () => 
         <p className="meta">
           {t('admin.reportedBy', { name: r.reporter?.name ?? '—' })} ·{' '}
           {formatDateTime(r.createdAt, tz, intlLocale())}
-          {r.group && ` · ${r.group.icon ?? ''} ${r.group.name}`}
+          {r.group &&
+            (r.group.kind === 'direct'
+              ? ` · ${t('admin.privateChat')}`
+              : ` · ${r.group.icon ?? ''} ${r.group.name}`)}
         </p>
         {r.sameTargetOpen > 1 && (
           <p className="meta" style={{ color: 'var(--color-alert)', fontWeight: 600 }}>

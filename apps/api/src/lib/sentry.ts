@@ -19,6 +19,7 @@ export function initSentry(config: Config) {
   Sentry.init({
     dsn: config.SENTRY_DSN,
     environment: config.APP_ENV,
+    release: config.APP_VERSION ?? config.RAILWAY_GIT_COMMIT_SHA,
     tracesSampleRate: 0.1,
     beforeSend(event) {
       if (event.request) {

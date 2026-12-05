@@ -16,6 +16,7 @@ import { ApiError } from '../api/client';
 import {
   useCreateTask,
   useGroups,
+  usePeople,
   useMe,
   useMembers,
   useTask,
@@ -71,6 +72,12 @@ function WhereAndWho({
   const { t } = useTranslation();
   const groups = useGroups();
   const members = useMembers(groupId);
+  const people = usePeople();
+  // A private chat with one person isn't in the group list: show it as its own choice.
+  const directWith =
+    groupId && groups.data && !groups.data.some((g) => g.id === groupId)
+      ? people.data?.find((p) => p.directGroupId === groupId)
+      : undefined;
   if (!groups.data?.length && !groupId) return null;
   const others = (members.data ?? []).filter((m) => m.id !== meId);
   return (
@@ -89,6 +96,15 @@ function WhereAndWho({
               />
               <span>{t('task.personal')}</span>
             </label>
+            {directWith && (
+              <label className="chip">
+                <input type="radio" name="task-group" checked onChange={() => undefined} />
+                <span>
+                  <MiniAvatar person={directWith} size={22} />
+                  {directWith.name}
+                </span>
+              </label>
+            )}
             {groups.data?.map((g) => (
               <label key={g.id} className="chip">
                 <input

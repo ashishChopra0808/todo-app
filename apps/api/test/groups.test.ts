@@ -167,7 +167,7 @@ describe('invites', () => {
     expect(preview.statusCode).toBe(200);
     expect(preview.json()).toEqual({
       code: inv.code,
-      group: { id: g.id, name: 'Sharma family', icon: '🏠' },
+      group: { id: g.id, name: 'Sharma family', icon: '🏠', kind: 'group' },
       inviterFirstName: 'Asha',
       memberCount: 1,
       restricted: 'link',

@@ -23,6 +23,12 @@ export function groupRoutes(app: FastifyInstance, deps: AppDeps) {
 
   app.get('/api/v1/groups', pre, async (req) => deps.groups.list(await viewer(req)));
 
+  // People: everyone you share a group with, and your private space with each (WhatsApp-style).
+  app.get('/api/v1/people', pre, async (req) => deps.direct.contacts(await viewer(req)));
+  app.post('/api/v1/people/:id/direct', pre, async (req) => ({
+    groupId: await deps.direct.ensure(await viewer(req), id(req.params)),
+  }));
+
   app.post('/api/v1/groups', pre, async (req, reply) => {
     const group = await deps.groups.create(
       await viewer(req),

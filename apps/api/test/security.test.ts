@@ -25,6 +25,7 @@ describe('security', () => {
     const res = await client(ctx).get('/health/ready');
     expect(res.json()).toMatchObject({ status: 'ok', checks: { database: 'ok', redis: 'ok' } });
     expect(res.json().ms).toEqual({ database: expect.any(Number), redis: expect.any(Number) });
+    expect(res.json().version).toEqual(expect.any(String));
   });
 
   it('blocks cross-site state-changing requests (CSRF)', async () => {

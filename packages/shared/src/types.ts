@@ -3,6 +3,7 @@ import type {
   ActivityType,
   NotificationChannel,
   NotificationType,
+  GroupKind,
   GroupRole,
   InviteChannel,
   ReportAction,
@@ -28,8 +29,10 @@ export interface PersonRef extends UserRef {
 
 export interface GroupRef {
   id: string;
+  /** For a direct space: the other person's name. */
   name: string;
   icon: string | null;
+  kind: GroupKind;
 }
 
 export interface MeDto {
@@ -118,6 +121,14 @@ export interface GroupDto extends GroupRef {
   openTaskCount: number;
   createdAt: string;
   permissions: { manage: boolean; invite: boolean };
+  /** Direct spaces only: the other person. */
+  person: PersonRef | null;
+}
+
+/** Someone you share a group with (People in the full app). */
+export interface ContactDto extends PersonRef {
+  /** Your private space with them, once either of you has sent something. */
+  directGroupId: string | null;
 }
 
 export interface GroupMemberDto extends PersonRef {
@@ -243,7 +254,7 @@ export interface NotificationPreferencesDto {
 
 /* ---------- Simple mode ---------- */
 
-/** One item in a conversation with a person: a task between you, or a reply on it. */
+/** One item in a conversation: a task (message) or a reply on it. */
 export interface SimpleItemDto {
   kind: 'task' | 'reply';
   id: string;
@@ -258,23 +269,32 @@ export interface SimpleItemDto {
   forMe: boolean;
   unread: boolean;
   createdAt: string;
+  /** Where it was said: a person (private) or a group, for "Open". */
+  chat: SimpleChatRef;
 }
 
+export type SimpleChatRef = { kind: 'person'; id: string } | { kind: 'group'; id: string };
+
 export interface SimplePersonDto extends PersonRef {
-  /** A group you share, used when sending them something. */
-  groupId: string;
+  /** Your private space with them; null until the first message. */
+  groupId: string | null;
+  unread: number;
+}
+
+export interface SimpleGroupDto extends GroupRef {
+  memberCount: number;
   unread: number;
 }
 
 export interface SimpleHomeDto {
-  /** The newest unheard message from someone, if any. */
+  /** The newest unheard message, if any. */
   newest: SimpleItemDto | null;
   /** The oldest open task given to me by someone else. */
   taskForMe: SimpleItemDto | null;
   people: SimplePersonDto[];
+  groups: SimpleGroupDto[];
 }
 
-export interface SimpleConversationDto {
-  person: SimplePersonDto;
-  items: SimpleItemDto[];
-}
+export type SimpleConversationDto =
+  | { kind: 'person'; person: SimplePersonDto; items: SimpleItemDto[] }
+  | { kind: 'group'; group: SimpleGroupDto; items: SimpleItemDto[] };

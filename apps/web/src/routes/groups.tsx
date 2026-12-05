@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { GroupDto, TaskDto } from '@todo/shared';
 import { ApiError } from '../api/client';
-import { useGroup, useGroups, useMe, useTaskList } from '../api/queries';
-import { AvatarStack, FilterChips, GroupIcon } from '../components/GroupBits';
+import { openDirect, useGroup, useGroups, useMe, usePeople, useTaskList } from '../api/queries';
+import { AvatarStack, FilterChips, GroupIcon, MiniAvatar } from '../components/GroupBits';
 import { Icon } from '../components/Icon';
 import { InviteDialog } from '../components/InviteDialog';
 import { ReportDialog } from '../components/ReportDialog';
@@ -34,6 +34,58 @@ function GroupCard({ g }: { g: GroupDto }) {
         <Icon name="chevronRight" size={20} className="group-card__chevron" />
       </Link>
     </li>
+  );
+}
+
+/** People: a private chat (a task list only the two of you see) with each person you share a group with. */
+function PeopleSection() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const people = usePeople();
+  const [opening, setOpening] = useState<string | null>(null);
+  const [failed, setFailed] = useState<unknown>(null);
+  if (people.isPending || people.isError || !people.data.length) return null;
+  const open = async (personId: string, groupId: string | null) => {
+    setFailed(null);
+    setOpening(personId);
+    try {
+      const id = groupId ?? (await openDirect(personId));
+      await navigate({ to: '/groups/$id', params: { id } });
+    } catch (err) {
+      setFailed(err);
+    } finally {
+      setOpening(null);
+    }
+  };
+  return (
+    <section className="stack" aria-labelledby="people-title">
+      <h2 id="people-title" className="section-title">
+        {t('people.title')}
+      </h2>
+      <p className="meta">{t('people.subtitle')}</p>
+      {!!failed && <ErrorState message={errorMessage(failed, t)} />}
+      <ul className="group-list">
+        {people.data.map((p) => (
+          <li key={p.id}>
+            <button
+              type="button"
+              className="group-card"
+              aria-label={t('people.open', { name: p.name })}
+              aria-busy={opening === p.id}
+              disabled={opening !== null}
+              onClick={() => void open(p.id, p.directGroupId)}
+            >
+              <MiniAvatar person={p} size={40} />
+              <span className="group-card__body">
+                <span className="group-card__name">{p.name}</span>
+                {opening === p.id && <span className="meta">{t('people.opening')}</span>}
+              </span>
+              <Icon name="chevronRight" size={20} className="group-card__chevron" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -78,6 +130,7 @@ export function GroupsPage() {
           ))}
         </ul>
       )}
+      <PeopleSection />
       {!groups.isPending && <JoinWithCode />}
       <NewGroupDialog open={creating} onClose={() => setCreating(false)} />
     </main>
@@ -171,6 +224,7 @@ export function GroupPage() {
     );
   }
   const g = group.data;
+  const isDirect = g.kind === 'direct';
   const items = open.data?.items ?? [];
   const todo = items.filter((x) => x.status === 'todo');
   const inProgress = items.filter((x) => x.status === 'in_progress');
@@ -181,8 +235,12 @@ export function GroupPage() {
       <main id="main" className="page">
         <header className="page-header" style={{ alignItems: 'center' }}>
           <div className="row page-header__group">
-            <GroupIcon group={g} size="lg" />
-            {groups.data && groups.data.length > 1 ? (
+            {isDirect && g.person ? (
+              <MiniAvatar person={g.person} size={40} />
+            ) : (
+              <GroupIcon group={g} size="lg" />
+            )}
+            {!isDirect && groups.data && groups.data.length > 1 ? (
               <div className="group-switcher">
                 <h1 className="visually-hidden">{g.name}</h1>
                 <Select
@@ -213,33 +271,41 @@ export function GroupPage() {
               <Icon name="plus" size={18} />
               {t('groups.addTask')}
             </Link>
-            <Link
-              to="/groups/$id/settings"
-              params={{ id }}
-              className="icon-btn"
-              aria-label={t('groups.settings')}
-            >
-              <Icon name="settings" size={22} />
-            </Link>
+            {!isDirect && (
+              <Link
+                to="/groups/$id/settings"
+                params={{ id }}
+                className="icon-btn"
+                aria-label={t('groups.settings')}
+              >
+                <Icon name="settings" size={22} />
+              </Link>
+            )}
           </div>
         </header>
 
-        <section className="members-strip card" aria-label={t('groups.membersLabel')}>
-          <Link to="/groups/$id/settings" params={{ id }} className="members-strip__people">
-            <AvatarStack people={g.preview} total={g.memberCount} />
-            <span className="meta">{t('groups.members', { count: g.memberCount })}</span>
-          </Link>
-          {g.permissions.invite && (
-            <button
-              type="button"
-              className="btn btn--secondary btn--small"
-              onClick={() => setSearch({ invite: '1' })}
-            >
-              <Icon name="userPlus" size={18} />
-              {t('groups.invite')}
-            </button>
-          )}
-        </section>
+        {isDirect ? (
+          <p className="meta">
+            <Icon name="shield" size={16} /> {t('people.private', { name: g.name })}
+          </p>
+        ) : (
+          <section className="members-strip card" aria-label={t('groups.membersLabel')}>
+            <Link to="/groups/$id/settings" params={{ id }} className="members-strip__people">
+              <AvatarStack people={g.preview} total={g.memberCount} />
+              <span className="meta">{t('groups.members', { count: g.memberCount })}</span>
+            </Link>
+            {g.permissions.invite && (
+              <button
+                type="button"
+                className="btn btn--secondary btn--small"
+                onClick={() => setSearch({ invite: '1' })}
+              >
+                <Icon name="userPlus" size={18} />
+                {t('groups.invite')}
+              </button>
+            )}
+          </section>
+        )}
 
         <FilterChips<Who>
           legend={t('groups.chips.label')}
@@ -309,7 +375,7 @@ export function GroupPage() {
             ))}
         </div>
 
-        <div className="row">
+        <div className="row" hidden={isDirect}>
           <button
             type="button"
             className="btn btn--ghost btn--small"

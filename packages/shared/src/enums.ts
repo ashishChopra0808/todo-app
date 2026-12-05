@@ -28,6 +28,9 @@ export const LOCALES = ['en', 'hi'] as const;
 export type AppLocale = (typeof LOCALES)[number];
 
 export const GROUP_ROLES = ['admin', 'member'] as const;
+/** 'direct' = a private space for two people (Simple mode and People), hidden from group lists. */
+export const GROUP_KINDS = ['group', 'direct'] as const;
+export type GroupKind = (typeof GROUP_KINDS)[number];
 export type GroupRole = (typeof GROUP_ROLES)[number];
 
 export const ACTIVITY_TYPES = [

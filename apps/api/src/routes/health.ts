@@ -37,6 +37,13 @@ export function healthRoutes(app: FastifyInstance, deps: AppDeps) {
     }
     ms.redis = Math.round(performance.now() - t);
     const ok = Object.values(checks).every((v) => v === 'ok');
-    return reply.status(ok ? 200 : 503).send({ status: ok ? 'ok' : 'degraded', checks, ms });
+    // Which commit is running, so a deploy can be confirmed at a glance.
+    const version = (deps.config.APP_VERSION ?? deps.config.RAILWAY_GIT_COMMIT_SHA ?? 'dev').slice(
+      0,
+      7,
+    );
+    return reply
+      .status(ok ? 200 : 503)
+      .send({ status: ok ? 'ok' : 'degraded', version, checks, ms });
   });
 }

@@ -237,6 +237,7 @@ export function createAccountService(
             .select({
               id: groups.id,
               name: groups.name,
+              kind: groups.kind,
               role: groupMembers.role,
               joinedAt: groupMembers.joinedAt,
             })
