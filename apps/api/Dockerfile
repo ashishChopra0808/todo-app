@@ -10,6 +10,11 @@ RUN pnpm --filter @todo/api build && pnpm --filter @todo/api deploy --prod --leg
 
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production
+# ffmpeg converts uploaded recordings to small, seekable AAC (src/services/audio-convert.ts).
+# Without it the API still works and keeps recordings as uploaded.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ffmpeg \
+  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /out/package.json ./package.json

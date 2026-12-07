@@ -90,6 +90,11 @@ export const AUDIO = {
   maxBytes: 5 * 1024 * 1024,
   /** What browsers record: WebM/Opus (Chrome, Firefox, Android), MP4/AAC (Safari, iPhone), Ogg. */
   mimeTypes: ['audio/webm', 'audio/mp4', 'audio/ogg'] as const,
+  /**
+   * Speech, mono. Browsers default to about 128 kbps, four times what a voice needs, so a
+   * 2-minute message was ~1.9 MB and buffered on slow phone connections. 32 kbps: ~480 KB.
+   */
+  recordBitsPerSecond: 32_000,
 } as const;
 export type AudioMime = (typeof AUDIO.mimeTypes)[number];
 

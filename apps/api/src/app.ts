@@ -27,6 +27,7 @@ import { taskRoutes } from './routes/tasks';
 import { createAvatars } from './services/avatars';
 import { createCommentService, type CommentService } from './services/comments';
 import { createDailyLimits } from './services/daily-limits';
+import { createAudioConverter } from './services/audio-convert';
 import { createFileService, type FileService } from './services/files';
 import { createNotificationService, type NotificationService } from './services/notifications';
 import { createSimpleService, type SimpleService } from './services/simple';
@@ -104,7 +105,12 @@ export async function buildApp(
 
   const avatarUrl = createAvatars(storage);
   const limits = createDailyLimits(redis, config.RATE_LIMITS_ENABLED);
-  const files = createFileService(db, storage, limits);
+  const converter = createAudioConverter({
+    enabled: config.AUDIO_CONVERT,
+    ffmpegPath: config.FFMPEG_PATH,
+    ffprobePath: config.FFPROBE_PATH,
+  });
+  const files = createFileService(db, storage, limits, { converter, log: app.log });
   const notifications = createNotificationService({ db, config, email, avatarUrl, log: app.log });
   const notify = notifications.notify.bind(notifications);
   const tasks = createTaskService(db, avatarUrl, limits, { files, notify });

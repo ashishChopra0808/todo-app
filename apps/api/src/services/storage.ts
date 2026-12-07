@@ -13,7 +13,14 @@ import { safeEqual } from '../lib/crypto';
 
 /** Files are private. Reads go through signed URLs that expire (default 15 minutes). */
 export interface Storage {
-  put(key: string, body: Buffer, contentType: string): Promise<void>;
+  put(
+    key: string,
+    body: Buffer,
+    contentType: string,
+    opts?: { cacheControl?: string },
+  ): Promise<void>;
+  /** The file's bytes, or null if it doesn't exist. */
+  get(key: string): Promise<Buffer | null>;
   remove(key: string): Promise<void>;
   signedUrl(key: string, ttlSeconds?: number): Promise<string>;
 }
@@ -49,10 +56,25 @@ export function createStorage(
     });
     const Bucket = config.S3_BUCKET;
     return {
-      async put(key, body, contentType) {
+      async put(key, body, contentType, opts) {
         await s3.send(
-          new PutObjectCommand({ Bucket, Key: key, Body: body, ContentType: contentType }),
+          new PutObjectCommand({
+            Bucket,
+            Key: key,
+            Body: body,
+            ContentType: contentType,
+            ...(opts?.cacheControl ? { CacheControl: opts.cacheControl } : {}),
+          }),
         );
+      },
+      async get(key) {
+        try {
+          const res = await s3.send(new GetObjectCommand({ Bucket, Key: key }));
+          return res.Body ? Buffer.from(await res.Body.transformToByteArray()) : null;
+        } catch (err) {
+          if ((err as { name?: string }).name === 'NoSuchKey') return null;
+          throw err;
+        }
       },
       async remove(key) {
         await s3.send(new DeleteObjectCommand({ Bucket, Key: key }));
@@ -77,6 +99,13 @@ export function createStorage(
       const p = pathFor(key);
       await mkdir(dirname(p), { recursive: true });
       await writeFile(p, body);
+    },
+    async get(key) {
+      try {
+        return await readFile(pathFor(key));
+      } catch {
+        return null;
+      }
     },
     async remove(key) {
       await rm(pathFor(key), { force: true });

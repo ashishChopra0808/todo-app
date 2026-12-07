@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { files, pushSubscriptions, tasks } from '../src/db/schema';
 import { runMaintenance } from '../src/jobs/maintenance';
 import { runReminders } from '../src/jobs/reminders';
+import { CONVERTED_SUFFIX } from '../src/services/files';
 import {
   createGroup,
   joinByLink,
@@ -14,6 +15,7 @@ import {
   useApp,
   type Client,
 } from './helpers';
+import { chromeStyleWebm, isFaststart, skipWithoutFfmpeg } from './recordings';
 
 const vapid = webpush.generateVAPIDKeys();
 const ctx = useApp({
@@ -48,7 +50,7 @@ function form(fields: Record<string, string>, file: Buffer, type = 'audio/webm')
 async function upload(
   c: Client,
   kind: 'task_audio' | 'comment_audio',
-  buf = webm(),
+  buf: Buffer = webm(),
   durationMs = '4200',
 ) {
   const { body, contentType } = form({ kind, durationMs }, buf);
@@ -85,6 +87,39 @@ describe('voice', () => {
     // Safari/iPhone records MP4.
     expect((await upload(asha, 'task_audio', mp4())).json().mimeType).toBe('audio/mp4');
   });
+
+  it.skipIf(skipWithoutFfmpeg)(
+    'converts real recordings to small, seekable AAC and measures their length itself',
+    async () => {
+      const asha = await signUpWithEmail(ctx);
+      const webm = chromeStyleWebm(6);
+      // The browser says 4.2 s; the audio is 6 s long. The server goes by the audio.
+      const up = await upload(asha, 'task_audio', webm, '4200');
+      expect(up.statusCode, up.body).toBe(201);
+      expect(up.json()).toMatchObject({ kind: 'task_audio', mimeType: 'audio/mp4' });
+      expect(Math.abs(up.json().durationMs - 6000)).toBeLessThan(150);
+      expect(up.json().sizeBytes).toBeLessThan(webm.length);
+
+      const row = await ctx.deps.db.query.files.findFirst({ where: eq(files.id, up.json().id) });
+      expect(row!.storageKey.endsWith(CONVERTED_SUFFIX)).toBe(true);
+
+      const t = await asha.post('/api/v1/tasks', { title: 'Voice', audioFileId: up.json().id });
+      expect(t.json().audio).toMatchObject({ mimeType: 'audio/mp4', durationMs: row!.durationMs });
+      const audio = await asha.get(t.json().audio.url.replace(/^https?:\/\/[^/]+/, ''));
+      expect(audio.headers['content-type']).toBe('audio/mp4');
+      expect(isFaststart(audio.rawPayload)).toBe(true);
+    },
+  );
+
+  it.skipIf(skipWithoutFfmpeg)(
+    'refuses a recording over 2 minutes even when the browser claims it is short',
+    async () => {
+      const asha = await signUpWithEmail(ctx);
+      const up = await upload(asha, 'task_audio', chromeStyleWebm(130), '4200');
+      expect(up.statusCode).toBe(400);
+      expect(up.json().error.fields.durationMs).toBe('too_long');
+    },
+  );
 
   it('refuses files that are not recordings, too long, or someone else’s', async () => {
     const asha = await signUpWithEmail(ctx);

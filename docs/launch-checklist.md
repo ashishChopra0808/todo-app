@@ -15,6 +15,9 @@ or a person; everything else is already in the code and checked by CI.
 - [ ] **Google sign-in**: production redirect URI added in Google Cloud.
 - [ ] **Sentry** DSNs set for web (`VITE_SENTRY_DSN`) and API (`SENTRY_DSN`).
 - [ ] **OWNER_EMAILS** set to the account(s) that review reports.
+- [ ] **Convert older recordings** once (after the API image with ffmpeg is deployed): in the
+      Railway `api` shell, `node dist/convert-recordings.js --dry-run`, then without
+      `--dry-run`. The originals are kept; add `--delete-originals` only once playback is checked.
 - [ ] **Uptime monitor** on `https://<domain>/api/health` and `<railway url>/health/ready`.
 - [ ] Separate **production** Railway environment and Pages project, with their own secrets
       (`APP_ENV=production`). Staging keeps `SMS_DRIVER=forward-email`, which production refuses.
