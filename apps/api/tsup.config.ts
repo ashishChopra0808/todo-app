@@ -7,6 +7,7 @@ export default defineConfig({
     worker: 'src/worker.ts',
     migrate: 'src/db/migrate.ts',
     seed: 'src/db/seed.ts',
+    'convert-recordings': 'src/convert-recordings.ts',
   },
   format: ['esm'],
   platform: 'node',

@@ -1,9 +1,11 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
+import type { FastifyBaseLogger } from 'fastify';
 import { AUDIO, RETENTION_DAYS, type AudioDto, type AudioMime, type FileDto } from '@todo/shared';
 import type { Db } from '../db/client';
 import { files } from '../db/schema';
 import { AppError } from '../lib/errors';
 import { newId } from '../lib/ids';
+import { VOICE_OUTPUT, type AudioConverter } from './audio-convert';
 import type { DailyLimits } from './daily-limits';
 import type { Storage } from './storage';
 
@@ -28,7 +30,31 @@ const EXT: Record<AudioMime, string> = {
   'audio/ogg': 'ogg',
 };
 
-export function createFileService(db: Db, storage: Storage, limits: DailyLimits) {
+/**
+ * Converted recordings get their own key ending, so the backfill can tell them from originals
+ * (Safari's originals are .m4a too).
+ */
+export const CONVERTED_SUFFIX = `-v1.${VOICE_OUTPUT.ext}`;
+export const convertedKey = (ownerId: string, fileId: string) =>
+  `audio/${ownerId}/${fileId}${CONVERTED_SUFFIX}`;
+
+/**
+ * Recordings never change once stored (a new recording gets a new key), so the browser may keep
+ * what it downloaded while the same link is in use instead of fetching it again on every replay.
+ */
+export const AUDIO_CACHE_CONTROL = 'private, max-age=86400, immutable';
+
+const tooLong = () =>
+  new AppError('validation_failed', 'Recordings can be up to 2 minutes', {
+    fields: { durationMs: 'too_long' },
+  });
+
+export function createFileService(
+  db: Db,
+  storage: Storage,
+  limits: DailyLimits,
+  opts: { converter?: AudioConverter; log?: FastifyBaseLogger } = {},
+) {
   // Batches lookups made in the same turn of the event loop into one query.
   let pending: Map<string, Array<(f: FileRow | null, err?: unknown) => void>> | null = null;
   function loadFile(id: string): Promise<FileRow | null> {
@@ -70,24 +96,56 @@ export function createFileService(db: Db, storage: Storage, limits: DailyLimits)
       if (!mime) throw new AppError('unsupported_file', 'This is not a supported recording');
       // The browser measures the length; it's capped here too (the recorder stops at 2 min).
       if (durationMs !== null && (durationMs < 0 || durationMs > AUDIO.maxMs + 2_000))
-        throw new AppError('validation_failed', 'Recordings can be up to 2 minutes', {
-          fields: { durationMs: 'too_long' },
-        });
+        throw tooLong();
       await limits.consume('voiceUploads', ownerId);
       const id = newId();
-      const key = `audio/${ownerId}/${id}.${EXT[mime]}`;
-      await storage.put(key, buf, mime);
+
+      // Small, seekable AAC for every browser (see audio-convert.ts). If that isn't possible,
+      // the recording is kept as uploaded, exactly as before: an upload never fails for this.
+      const converted = opts.converter
+        ? await opts.converter.convert(buf, mime)
+        : ({ ok: false, reason: 'disabled' } as const);
+      if (!converted.ok && converted.reason !== 'disabled')
+        opts.log?.warn(
+          { fileId: id, mime, sizeBytes: buf.length, reason: converted.reason },
+          'recording kept as uploaded (not converted)',
+        );
+      const stored = converted.ok
+        ? {
+            key: convertedKey(ownerId, id),
+            body: converted.audio.body,
+            mime: converted.audio.mime,
+            // Measured from the audio itself, which the browser's figure can't be trusted for.
+            durationMs: converted.audio.durationMs,
+          }
+        : {
+            key: `audio/${ownerId}/${id}.${EXT[mime]}`,
+            body: buf,
+            mime,
+            durationMs: durationMs === null ? null : Math.round(durationMs),
+          };
+      if (stored.durationMs !== null && stored.durationMs > AUDIO.maxMs + 2_000) throw tooLong();
+
+      await storage.put(stored.key, stored.body, stored.mime, {
+        cacheControl: AUDIO_CACHE_CONTROL,
+      });
       await db.insert(files).values({
         id,
         ownerId,
         kind,
-        storageKey: key,
-        mimeType: mime,
-        sizeBytes: buf.length,
-        durationMs: durationMs === null ? null : Math.round(durationMs),
+        storageKey: stored.key,
+        mimeType: stored.mime,
+        sizeBytes: stored.body.length,
+        durationMs: stored.durationMs,
         status: 'ready',
       });
-      return { id, kind, mimeType: mime, sizeBytes: buf.length, durationMs };
+      return {
+        id,
+        kind,
+        mimeType: stored.mime,
+        sizeBytes: stored.body.length,
+        durationMs: stored.durationMs,
+      };
     },
 
     /**

@@ -24,7 +24,9 @@ The shared packages are plain TypeScript, so the future Expo mobile app can reus
 
 ## Run it locally
 
-Requirements: Node 22, pnpm 10, Docker (for Postgres + Redis).
+Requirements: Node 22, pnpm 10, Docker (for Postgres + Redis). Optional: ffmpeg, which converts
+voice recordings to small, seekable AAC (without it they're stored as recorded; the conversion
+tests are skipped locally and always run in CI).
 
 ```bash
 pnpm install

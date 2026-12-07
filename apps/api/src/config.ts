@@ -46,6 +46,13 @@ const schema = z
     S3_BUCKET: z.string().optional(),
     S3_ACCESS_KEY_ID: z.string().optional(),
     S3_SECRET_ACCESS_KEY: z.string().optional(),
+    /**
+     * Convert uploaded recordings to small, seekable AAC (.m4a) with ffmpeg. If ffmpeg is missing
+     * or a file can't be converted, the recording is kept as uploaded (and a warning is logged).
+     */
+    AUDIO_CONVERT: bool.default(true),
+    FFMPEG_PATH: z.string().default('ffmpeg'),
+    FFPROBE_PATH: z.string().default('ffprobe'),
 
     /** Shared with the Cloudflare Pages proxy so the API can trust its client-IP header. */
     PROXY_SHARED_SECRET: z.string().optional(),

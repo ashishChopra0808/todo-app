@@ -79,7 +79,10 @@ export function Recorder({
     setState({ kind: 'asking' });
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Mono speech. These are preferences, not requirements, so no microphone is refused.
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      });
     } catch (err) {
       const name = (err as DOMException).name;
       setState({
@@ -87,7 +90,11 @@ export function Recorder({
       });
       return;
     }
-    const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    // A voice bitrate: the browser's default (~128 kbps) makes files four times bigger than needed.
+    const rec = new MediaRecorder(stream, {
+      ...(mime ? { mimeType: mime } : {}),
+      audioBitsPerSecond: AUDIO.recordBitsPerSecond,
+    });
     chunks.current = [];
     const startedAt = Date.now();
     rec.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
